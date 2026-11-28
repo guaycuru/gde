@@ -264,7 +264,11 @@ $(document).ready(function() {
 		document.documentElement.setAttribute('data-theme', newTheme);
 		try {
 			localStorage.setItem('gde-theme', newTheme);
-		} catch (err) {}
+		} catch (err) {
+			try {
+				localStorage.removeItem('gde-theme');
+			} catch (removeErr) {}
+		}
 		document.cookie = "gde_theme=" + newTheme + ";path=/;max-age=31536000";
 		syncDarkModeIcon(newTheme);
 		return false;

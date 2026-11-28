@@ -146,7 +146,10 @@ if((!defined('HTML')) || (HTML === true)) {
 	<script type="text/javascript">
 	(function() {
 		try {
-			var savedTheme = localStorage.getItem('gde-theme');
+			var savedTheme = null;
+			try {
+				savedTheme = localStorage.getItem('gde-theme');
+			} catch (err) {}
 			if (!savedTheme) {
 				var m = document.cookie.match(/(?:^|;\s*)gde_theme=(dark|light)/);
 				if (m) savedTheme = m[1];

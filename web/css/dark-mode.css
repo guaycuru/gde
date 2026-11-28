@@ -291,6 +291,10 @@
 	filter: grayscale(100%) brightness(0.92) contrast(1.2);
 }
 
+[data-theme="dark"] input[class*="botao_"]:focus-visible {
+	clip-path: none;
+}
+
 [data-theme="dark"] #mini_logo img {
 	filter: grayscale(100%) brightness(0.65) contrast(2.40);
 }
@@ -730,4 +734,32 @@
 
 [data-theme="dark"] #div_exportar_agenda hr {
 	border-top-color: var(--gde-border-color) !important;
+}
+
+/* Chat no Modo Escuro */
+[data-theme="dark"] #chatAmigos,
+[data-theme="dark"] #chatOpcoes,
+[data-theme="dark"] #chatStatus,
+[data-theme="dark"] div.chat_amigos,
+[data-theme="dark"] div.chat_opcoes,
+[data-theme="dark"] div.chat_amigos_lista,
+[data-theme="dark"] div.chat_body,
+[data-theme="dark"] div.chat_bottom {
+	background: var(--gde-bg-surface-elevated) !important;
+	background-color: var(--gde-bg-surface-elevated) !important;
+	border-color: var(--gde-border-color) !important;
+	color: var(--gde-text-primary) !important;
+}
+
+[data-theme="dark"] div.chat_header,
+[data-theme="dark"] div.chat_amigos_lista:hover,
+[data-theme="dark"] div.chatStatusSelect img:hover {
+	background: var(--gde-table-header-bg) !important;
+	background-color: var(--gde-table-header-bg) !important;
+	border-color: var(--gde-border-color) !important;
+	color: var(--gde-text-primary) !important;
+}
+
+[data-theme="dark"] div.chat_separador {
+	border-bottom-color: var(--gde-border-color) !important;
 }
