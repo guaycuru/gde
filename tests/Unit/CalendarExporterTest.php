@@ -199,4 +199,41 @@ class CalendarExporterTest extends TestCase {
 			$this->assertLessThanOrEqual(75, strlen($linha), 'Linha excedeu 75 octetos: ' . $linha);
 		}
 	}
+
+	public function testExtraTerminandoAMeiaNoiteAvancaDataFinalParaDiaSeguinte() {
+		$exporter = new CalendarExporter();
+		$P = Periodo::Novo(2026, 1);
+		$P->setData_Inicio_Aulas('2026-03-02');
+		$P->setData_Fim_Aulas('2026-07-04');
+
+		$Planejado = new Planejado();
+		$Planejado->setPeriodo($P);
+		$Planejado->setOferecimentos(array());
+
+		$Extra = PlanejadoExtra::Criar($Planejado, 'Plantao Noturno', 1, '22:00:00', '00:00:00');
+		$Planejado->setExtras(array($Extra));
+
+		$ics = $exporter->exportarPlanejado($Planejado);
+		$this->assertSame(1, substr_count($ics, 'BEGIN:VEVENT'));
+		$this->assertStringContainsString('DTSTART;TZID=America/Sao_Paulo:20260302T220000', $ics);
+		$this->assertStringContainsString('DTEND;TZID=America/Sao_Paulo:20260303T000000', $ics);
+	}
+
+	public function testMarcoAcademicoApenasComDataFinalGeraEventoDeUmDia() {
+		$exporter = new CalendarExporter();
+		$P = Periodo::Novo(2026, 1);
+		$P->setData_Inicio_Aulas('2026-03-02');
+		$P->setData_Fim_Aulas('2026-07-04');
+		$P->setData_Desistencia_Fim('2026-05-08');
+
+		$Planejado = new Planejado();
+		$Planejado->setPeriodo($P);
+		$Planejado->setOferecimentos(array());
+
+		$ics = $exporter->exportarPlanejado($Planejado, array('incluir_calendario_unicamp' => true));
+		$this->assertSame(1, substr_count($ics, 'BEGIN:VEVENT'));
+		$this->assertStringContainsString('SUMMARY:[UNICAMP] Periodo para desistencia de disciplinas', $ics);
+		$this->assertStringContainsString('DTSTART;VALUE=DATE:20260508', $ics);
+		$this->assertStringContainsString('DTEND;VALUE=DATE:20260509', $ics);
+	}
 }

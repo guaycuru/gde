@@ -187,6 +187,12 @@ class CalendarExporter {
 
 			$inicio = (clone $dataBase)->setTime((int)$inicioTime->format('H'), (int)$inicioTime->format('i'), (int)$inicioTime->format('s'));
 			$termino = (clone $dataBase)->setTime((int)$fimTime->format('H'), (int)$fimTime->format('i'), (int)$fimTime->format('s'));
+			if ($termino <= $inicio && $fimTime->format('H:i:s') === '00:00:00') {
+				$termino->modify('+1 day');
+			}
+			if ($termino <= $inicio) {
+				continue;
+			}
 			$eventoIdx++;
 
 			$linhas[] = 'BEGIN:VEVENT';
@@ -213,8 +219,11 @@ class CalendarExporter {
 			);
 			foreach ($marcos as $marco) {
 				list($dIni, $dFim, $tituloMarco) = $marco;
-				if (!($dIni instanceof \DateTimeInterface)) {
+				if (!($dIni instanceof \DateTimeInterface) && !($dFim instanceof \DateTimeInterface)) {
 					continue;
+				}
+				if (!($dIni instanceof \DateTimeInterface)) {
+					$dIni = $dFim;
 				}
 				if (!($dFim instanceof \DateTimeInterface)) {
 					$dFim = $dIni;
