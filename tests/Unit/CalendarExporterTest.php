@@ -89,16 +89,18 @@ class CalendarExporterTest extends TestCase {
 		$Planejado->setOferecimentos(array($O));
 
 		$ics = $exporter->exportarPlanejado($Planejado);
+		$icsDesdobrado = str_replace("\r\n ", '', $ics);
 
-		$this->assertStringContainsString('BEGIN:VCALENDAR', $ics);
-		$this->assertStringContainsString('END:VCALENDAR', $ics);
-		$this->assertSame(1, substr_count($ics, 'BEGIN:VEVENT'));
-		$this->assertStringContainsString('SUMMARY:MC851 A - Projeto em Computacao I', $ics);
-		$this->assertStringContainsString('LOCATION:CC01', $ics);
-		$this->assertStringContainsString('Professor(es): Islene Garcia', $ics);
-		$this->assertStringContainsString('DTSTART;TZID=America/Sao_Paulo:20260302T140000', $ics);
-		$this->assertStringContainsString('DTEND;TZID=America/Sao_Paulo:20260302T160000', $ics);
-		$this->assertStringContainsString('RRULE:FREQ=WEEKLY;UNTIL=20260705T025959Z', $ics);
+		$this->assertStringContainsString('BEGIN:VCALENDAR', $icsDesdobrado);
+		$this->assertStringContainsString('END:VCALENDAR', $icsDesdobrado);
+		$this->assertSame(1, substr_count($icsDesdobrado, 'BEGIN:VEVENT'));
+		$this->assertStringContainsString('STATUS:CONFIRMED', $icsDesdobrado);
+		$this->assertStringContainsString('SUMMARY:MC851 A - Projeto em Computacao I', $icsDesdobrado);
+		$this->assertStringContainsString('LOCATION:CC01', $icsDesdobrado);
+		$this->assertStringContainsString('Professor(es): Islene Garcia', $icsDesdobrado);
+		$this->assertStringContainsString('DTSTART;TZID=America/Sao_Paulo:20260302T140000', $icsDesdobrado);
+		$this->assertStringContainsString('DTEND;TZID=America/Sao_Paulo:20260302T160000', $icsDesdobrado);
+		$this->assertStringContainsString('RRULE:FREQ=WEEKLY;UNTIL=20260705T025959Z', $icsDesdobrado);
 	}
 
 	public function testExportarPlanejadoComExtrasECalendarioUnicamp() {
@@ -149,5 +151,52 @@ class CalendarExporterTest extends TestCase {
 		$this->assertStringContainsString('DTSTART;TZID=America/Sao_Paulo:20260803T080000', $ics);
 		$this->assertStringContainsString('DTEND;TZID=America/Sao_Paulo:20260803T090000', $ics);
 		$this->assertStringContainsString('RRULE:FREQ=WEEKLY;UNTIL=20261216T025959Z', $ics);
+	}
+
+	public function testUidsSaoUnicosEntreExportacoes() {
+		$exporter = new CalendarExporter();
+		$P = Periodo::Novo(2026, 1);
+		$P->setData_Inicio_Aulas('2026-03-02');
+		$P->setData_Fim_Aulas('2026-07-04');
+
+		$O = $this->criarOferecimento('MC346', 'Paradigmas de Programacao', 'A', array(
+			array(2, 16, 'CB08'),
+		));
+
+		$Planejado = new Planejado();
+		$Planejado->setPeriodo($P);
+		$Planejado->setOferecimentos(array($O));
+
+		$ics1 = $exporter->exportarPlanejado($Planejado);
+		$ics2 = $exporter->exportarPlanejado($Planejado);
+
+		preg_match('/^UID:(.+)$/m', str_replace("\r\n ", '', $ics1), $m1);
+		preg_match('/^UID:(.+)$/m', str_replace("\r\n ", '', $ics2), $m2);
+
+		$this->assertNotEmpty($m1[1]);
+		$this->assertNotEmpty($m2[1]);
+		$this->assertNotSame(trim($m1[1]), trim($m2[1]));
+	}
+
+	public function testFoldIcsLineRespeitaLimiteDe75OctetosEUtf8() {
+		$exporter = new CalendarExporter();
+		$P = Periodo::Novo(2027, 1);
+		$P->setData_Inicio_Aulas('2027-03-01');
+		$P->setData_Fim_Aulas('2027-07-03');
+
+		$O = $this->criarOferecimento('EA044', "Planejamento e An\xC3\xA1lise de Sistemas de Produ\xC3\xA7\xC3\xA3o", 'A', array(
+			array(2, 10, 'FE12'),
+		), array("Professor Respons\xC3\xA1vel pela Disciplina"));
+
+		$Planejado = new Planejado();
+		$Planejado->setPeriodo($P);
+		$Planejado->setOferecimentos(array($O));
+
+		$ics = $exporter->exportarPlanejado($Planejado);
+		$this->assertTrue(mb_check_encoding($ics, 'UTF-8'));
+
+		foreach (explode("\r\n", $ics) as $linha) {
+			$this->assertLessThanOrEqual(75, strlen($linha), 'Linha excedeu 75 octetos: ' . $linha);
+		}
 	}
 }

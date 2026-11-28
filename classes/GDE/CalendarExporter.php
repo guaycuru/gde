@@ -71,6 +71,11 @@ class CalendarExporter {
 		$nomePeriodo = ($Periodo !== null && $Periodo->getNome(true) !== Periodo::PERIODO_DESCONHECIDO_DAC)
 			? $Periodo->getNome(true)
 			: 'Planejador';
+		$uidPeriodo = preg_replace('/[^A-Za-z0-9_-]/', '', $nomePeriodo);
+		if ($uidPeriodo === '' || $uidPeriodo === null) {
+			$uidPeriodo = 'planejador';
+		}
+		$exportId = bin2hex(random_bytes(4));
 
 		$linhas = array(
 			'BEGIN:VCALENDAR',
@@ -142,11 +147,13 @@ class CalendarExporter {
 					}
 
 					$eventoIdx++;
-					$uid = sprintf('gde-aula-%s-%d-%d-%d@gde.unicamp', $nomePeriodo, $diaSemana, $horaInicio, $eventoIdx);
+					$uidSigla = preg_replace('/[^A-Za-z0-9_-]/', '', $sigla);
+					$uid = sprintf('gde-aula-%s-%s-%d-%d-%d-%s@gde.unicamp', $uidPeriodo, ($uidSigla !== '' ? $uidSigla : 'disc'), $diaSemana, $horaInicio, $eventoIdx, $exportId);
 
 					$linhas[] = 'BEGIN:VEVENT';
 					$linhas[] = 'UID:' . $uid;
 					$linhas[] = 'DTSTAMP:' . $dtStamp;
+					$linhas[] = 'STATUS:CONFIRMED';
 					$linhas[] = 'SUMMARY:' . self::escapeIcsText($titulo);
 					if ($salaStr !== '') {
 						$linhas[] = 'LOCATION:' . self::escapeIcsText($salaStr);
@@ -183,8 +190,9 @@ class CalendarExporter {
 			$eventoIdx++;
 
 			$linhas[] = 'BEGIN:VEVENT';
-			$linhas[] = 'UID:gde-extra-' . $nomePeriodo . '-' . $eventoIdx . '@gde.unicamp';
+			$linhas[] = 'UID:gde-extra-' . $uidPeriodo . '-' . $eventoIdx . '-' . $exportId . '@gde.unicamp';
 			$linhas[] = 'DTSTAMP:' . $dtStamp;
+			$linhas[] = 'STATUS:CONFIRMED';
 			$linhas[] = 'SUMMARY:' . self::escapeIcsText(self::limparTextoHtml((string)$Extra->getNome(false)));
 			$linhas[] = 'DESCRIPTION:' . self::escapeIcsText('Estagio / Atividade Extra-Curricular (GDE)');
 			$linhas[] = 'DTSTART;TZID=' . self::TIMEZONE . ':' . $inicio->format('Ymd\THis');
@@ -215,8 +223,9 @@ class CalendarExporter {
 				$eventoIdx++;
 
 				$linhas[] = 'BEGIN:VEVENT';
-				$linhas[] = 'UID:gde-unicamp-' . $nomePeriodo . '-' . $eventoIdx . '@gde.unicamp';
+				$linhas[] = 'UID:gde-unicamp-' . $uidPeriodo . '-' . $eventoIdx . '-' . $exportId . '@gde.unicamp';
 				$linhas[] = 'DTSTAMP:' . $dtStamp;
+				$linhas[] = 'STATUS:CONFIRMED';
 				$linhas[] = 'SUMMARY:' . self::escapeIcsText('[UNICAMP] ' . $tituloMarco);
 				$linhas[] = 'DTSTART;VALUE=DATE:' . $dIni->format('Ymd');
 				$linhas[] = 'DTEND;VALUE=DATE:' . $dtFimExclusivo->format('Ymd');
@@ -225,7 +234,11 @@ class CalendarExporter {
 		}
 
 		$linhas[] = 'END:VCALENDAR';
-		return implode("\r\n", $linhas) . "\r\n";
+		$dobradas = array();
+		foreach ($linhas as $linha) {
+			$dobradas[] = self::foldIcsLine($linha);
+		}
+		return implode("\r\n", $dobradas) . "\r\n";
 	}
 
 	/**
@@ -316,6 +329,39 @@ class CalendarExporter {
 		$decoded = str_replace(array(';', ','), array('\;', '\,'), $decoded);
 		$decoded = str_replace("\n", '\\n', $decoded);
 		return $decoded;
+	}
+
+	/**
+	 * Dobra linhas com mais de 75 octetos conforme RFC 5545 secao 3.1 preservando caracteres UTF-8.
+	 *
+	 * @param string $line
+	 * @param int $maxOctets
+	 * @return string
+	 */
+	public static function foldIcsLine(string $line, int $maxOctets = 75): string {
+		if (strlen($line) <= $maxOctets) {
+			return $line;
+		}
+		$chars = preg_split('//u', $line, -1, PREG_SPLIT_NO_EMPTY);
+		if ($chars === false) {
+			return $line;
+		}
+		$partes = array();
+		$atual = '';
+		$limite = $maxOctets;
+		foreach ($chars as $ch) {
+			if ($atual !== '' && (strlen($atual) + strlen($ch)) > $limite) {
+				$partes[] = $atual;
+				$atual = ' ' . $ch;
+				$limite = $maxOctets;
+			} else {
+				$atual .= $ch;
+			}
+		}
+		if ($atual !== '') {
+			$partes[] = $atual;
+		}
+		return implode("\r\n", $partes);
 	}
 
 	/**
