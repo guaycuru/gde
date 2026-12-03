@@ -670,11 +670,19 @@
 [data-theme="dark"] #img_arvore,
 [data-theme="dark"] img.img_arvore,
 [data-theme="dark"] a#inline img {
-	background-color: #EAEEF3;
+	filter: invert(1) hue-rotate(180deg) brightness(0.88);
+	mix-blend-mode: screen;
 }
 
-[data-theme="dark"] #popup_arvore {
-	background-color: #EAEEF3;
+[data-theme="dark"] img.img_ov_arvore {
+	filter: sepia(1) hue-rotate(169deg) saturate(1.1) brightness(0.41);
+}
+
+[data-theme="dark"] #popup_arvore,
+[data-theme="dark"] #fancybox-outer,
+[data-theme="dark"] #fancybox-inner {
+	background: var(--gde-bg-surface) !important;
+	background-color: var(--gde-bg-surface) !important;
 }
 
 [data-theme="dark"] #integralizacao pre {
