@@ -1343,11 +1343,11 @@ class Usuario extends Base {
 		$Pre = $Disciplina->getPre_Requisitos($this);
 		if(count($Pre) == 0)
 			return true;
-		$soh_aa200 = $aa200 = false;
+		$soh_aa200 = false;
 		foreach($Pre as $conjunto) {
 			$sobrou = false;
+			$aa200 = false;
 			foreach($conjunto as $pre) {
-				$aa200 = false;
 				if(substr($pre[0]->getSigla(false), 0, 3) == 'AA4') {
 					$precisa = intval(str_replace('AA4', '', $pre[0]->getSigla(false)));
 					if(($Arvore === null) || ($precisa > $Arvore->getCPAA400())) {

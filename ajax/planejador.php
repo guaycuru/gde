@@ -138,6 +138,26 @@ if($_POST['a'] == 'n') { // Nova Opcao
 			'Amigos' => Planejado::Links_Amigos($Planejado->Amigos_Por_Oferecimento($Oferecimento)),
 			'total' => $Planejado::Total_Por_Oferecimento($Oferecimento)
 		);
+	} elseif($_POST['a'] == 'se') { // Sugerir Eletivas compativeis com a grade e campus
+		$filtros = array(
+			'tipo' => (isset($_POST['tipo']) && is_string($_POST['tipo'])) ? $_POST['tipo'] : SugestorEletivas::TIPO_CURRICULO,
+			'instituto' => (isset($_POST['instituto']) && is_scalar($_POST['instituto'])) ? intval($_POST['instituto']) : 0,
+			'creditos' => (isset($_POST['creditos']) && is_string($_POST['creditos'])) ? $_POST['creditos'] : '',
+			'turno' => (isset($_POST['turno']) && is_string($_POST['turno'])) ? $_POST['turno'] : '',
+			'dia' => (isset($_POST['dia']) && is_scalar($_POST['dia'])) ? intval($_POST['dia']) : 0,
+			'hora_inicio' => (isset($_POST['hora_inicio']) && is_scalar($_POST['hora_inicio']) && $_POST['hora_inicio'] !== '') ? intval($_POST['hora_inicio']) : null,
+			'hora_fim' => (isset($_POST['hora_fim']) && is_scalar($_POST['hora_fim']) && $_POST['hora_fim'] !== '') ? intval($_POST['hora_fim']) : null,
+			'busca' => (isset($_POST['busca']) && is_string($_POST['busca'])) ? $_POST['busca'] : '',
+			'ocultar_viola_reserva' => (!isset($_POST['ocultar_viola_reserva'])) || ($_POST['ocultar_viola_reserva'] === 't') || ($_POST['ocultar_viola_reserva'] === '1'),
+			'ocultar_aa200' => (isset($_POST['ocultar_aa200'])) && (($_POST['ocultar_aa200'] === 't') || ($_POST['ocultar_aa200'] === '1')),
+			'incluir_sem_horario' => (isset($_POST['incluir_sem_horario'])) && (($_POST['incluir_sem_horario'] === 't') || ($_POST['incluir_sem_horario'] === '1')),
+			'ordem' => (isset($_POST['ordem']) && is_string($_POST['ordem'])) ? $_POST['ordem'] : SugestorEletivas::ORDEM_RELEVANCIA,
+			'offset' => (isset($_POST['offset']) && is_scalar($_POST['offset'])) ? intval($_POST['offset']) : 0,
+			'limite' => (isset($_POST['limite']) && is_scalar($_POST['limite'])) ? intval($_POST['limite']) : SugestorEletivas::LIMITE_PADRAO,
+		);
+		$Ret = SugestorEletivas::Sugerir($Planejado, $_Usuario, $filtros);
+		if($Ret === null)
+			die(json_encode(false));
 	}
 }
 

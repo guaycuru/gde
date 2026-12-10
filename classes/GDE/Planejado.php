@@ -196,7 +196,7 @@ class Planejado extends Base {
 
 	public function Adicionar_Oferecimento(Oferecimento $Oferecimento, Arvore $Arvore, $salvar = true) {
 		$obs = '';
-		if($Arvore->Pode_Cursar($Oferecimento->getDisciplina(), $obs) === false)
+		if(($this->getSimulado(false) !== true) && ($Arvore->Pode_Cursar($Oferecimento->getDisciplina(), $obs) === false))
 			return array('ok' => false, 'Removido' => false, 'motivo' => 'nao_pode_cursar: '.$obs);
 		$Tem = $this->Tem_Oferecimento($Oferecimento, true);
 		if($Tem !== false) {
@@ -686,6 +686,7 @@ class Planejado extends Base {
 				'semestre' => 'N',
 				'c' => $c,
 				'cor' => (isset($cores[$c])) ? $cores[$c] : $cores[0],
+				'quinzenal' => $Disciplina->getQuinzenal(false),
 				'tem' => $tem,
 				'pode' => $pode,
 				'obs' => $obs
