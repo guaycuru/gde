@@ -1,4 +1,5 @@
 var c = 0;
+var nc = 21;
 var ce = 0;
 var nce = 0;
 var id_planejado;
@@ -11,6 +12,13 @@ var calendario;
 var planejador_arvore_tipos = new Object();
 var Horarios = new Object();
 var Extras = [];
+var sugestor_aberto = false;
+var sugestor_offset = 0;
+var sugestor_institutos_carregados = false;
+var sugestor_janela = null;
+var sugestor_preview_source = null;
+var sugestor_busca_timer = null;
+var sugestor_req_seq = 0;
 var InicializarPlanejador = function(id) {
 	var esconder_aguarde = $.guaycuru.aguarde();
 	c = 0;
@@ -35,6 +43,7 @@ var InicializarPlanejador = function(id) {
 			'<li id="hmenu_titulo"></li>' +
 			'<li id="planejador_extra"><a href="#" id="planejador_extra_link">Adicionar est&aacute;gio / atividade extra-curricular</a></li>' +
 			'<li id="buscar_oferecimentos"><a href="#">Pesquisar Oferecimentos</a></li>' +
+			'<li id="sugerir_eletivas_horario"><a href="#">Sugerir Eletivas neste hor&aacute;rio</a></li>' +
 		'</ul>' +
 	'<div>');
 	$("#hidden_hmenu_all").showMenu({
@@ -253,6 +262,7 @@ var PlanejadorAdicionarOferecimento = function(Oferecimento, sources, salvar) {
 				if(res.Removido !== false)
 					PlanejadorRemoverOferecimento($("#li_oferecimento_"+res.Removido.id).data('Oferecimento'), true, false, true);
 				PlanejadorProcessarArvore(res.Arvore);
+				SugestorAtualizarSeAberto();
 			}
 		});
 	}
@@ -291,6 +301,7 @@ var PlanejadorRemoverOferecimento = function(Oferecimento, sources, salvar, auto
 				return;
 			} else {
 				PlanejadorProcessarArvore(res.Arvore);
+				SugestorAtualizarSeAberto();
 			}
 		});
 	}
@@ -367,9 +378,10 @@ var PlanejadorAdicionarExtraPopUpFechar = function(botao) {
 			else
 				var e = $("#extra_lista_nomes").val();
 			$.post(CONFIG_URL + 'ajax/planejador.php', {id: id_planejado, a: 'ae', c: Extras[e].cor, nome: Extras[e].nome, dia: $("#extra_dia_da_semana").val(), inicio: $("#extra_horario1").val()+':00', fim: $("#extra_horario2").val()+':00'}, function(res) {
-				if(res && res.ok)
+				if(res && res.ok) {
 					PlanejadorAdicionarExtra(res.c ? res.c : '');
-				else {
+					SugestorAtualizarSeAberto();
+				} else {
 					if (res.error)
 						var msg = res.error;
 					else
@@ -416,9 +428,312 @@ var PlanejadorAdicionarEletiva = function(id, after) {
 			return;
 		}
 		PlanejadorProcessarOferecimentos(data.Oferecimentos, true);
+		if(nc > 0)
+			c = (c + 1) % nc;
 		if(after)
 			after();
 		esconde();
+	});
+};
+var SugestorEscapeHtml = function(str) {
+	if(str === null || str === undefined)
+		return '';
+	return String(str)
+		.replace(/&/g, '&amp;')
+		.replace(/</g, '&lt;')
+		.replace(/>/g, '&gt;')
+		.replace(/"/g, '&quot;')
+		.replace(/'/g, '&#39;');
+};
+var SugestorLimparPreview = function() {
+	if(sugestor_preview_source !== null) {
+		calendario.fullCalendar('removeEventSource', sugestor_preview_source);
+		sugestor_preview_source = null;
+	}
+};
+var SugestorAtualizarSeAberto = function() {
+	if(sugestor_aberto)
+		PlanejadorBuscarSugestoes(false);
+};
+var SugestorRenderizarJanela = function() {
+	var $el = $("#sugestor_filtro_horario");
+	if(!sugestor_janela) {
+		$el.hide().empty();
+		return;
+	}
+	var diaNome = numerosEmDias[sugestor_janela.dia] || ('Dia ' + sugestor_janela.dia);
+	var faixa = sugestor_janela.hora_inicio + ':00 &agrave;s ' + (sugestor_janela.hora_fim + 1) + ':00';
+	$el.html(
+		'<span>Filtrando pelo hor&aacute;rio selecionado: <strong>' + SugestorEscapeHtml(diaNome) + ' (' + faixa + ')</strong></span> ' +
+		'<a href="#" id="sugestor_limpar_janela">Limpar filtro de hor&aacute;rio</a>'
+	).show();
+	$("#sugestor_limpar_janela").click(function(e) {
+		e.preventDefault();
+		sugestor_janela = null;
+		SugestorRenderizarJanela();
+		PlanejadorBuscarSugestoes(false);
+	});
+};
+var SugestorRenderizarResumo = function(data) {
+	var $resumo = $("#sugestor_resumo_curriculo");
+	if(!data.tem_eletivas_curriculo || !data.eletivas_faltantes || data.eletivas_faltantes.length === 0) {
+		var complemento = ($("#sugestor_tipo").val() === 'todas')
+			? ' Exibindo disciplinas extra-curriculares do campus <strong>' + SugestorEscapeHtml(data.campus_nome) + '</strong>.'
+			: '';
+		$resumo.html(
+			'Nenhum cr&eacute;dito de eletiva pendente no curr&iacute;culo (ou cat&aacute;logo sem blocos de eletivas).' + complemento
+		);
+		return;
+	}
+	var partes = [];
+	$.each(data.eletivas_faltantes, function(i, bl) {
+		if(bl.tipo === 'livre') {
+			partes.push('<strong>' + parseInt(bl.creditos, 10) + ' cr. livres</strong>');
+		} else if(bl.tipo === 'semi_livre') {
+			var padroes = bl.siglas.slice(0, 4).join(', ');
+			if(bl.siglas.length > 4)
+				padroes += '...';
+			partes.push('<strong>' + parseInt(bl.creditos, 10) + ' cr. semi-livres</strong> (' + SugestorEscapeHtml(padroes) + ')');
+		} else {
+			var exemplo = bl.siglas.slice(0, 4).join(', ');
+			if(bl.siglas.length > 4)
+				exemplo += ' +' + (bl.siglas.length - 4);
+			partes.push('<strong>' + parseInt(bl.creditos, 10) + ' cr. fechadas</strong> (' + SugestorEscapeHtml(exemplo) + ')');
+		}
+	});
+	$resumo.html('Eletivas faltantes no curr&iacute;culo: ' + partes.join(' &bull; '));
+};
+var SugestorPopularInstitutos = function(institutos) {
+	if(sugestor_institutos_carregados)
+		return;
+	var $sel = $("#sugestor_instituto");
+	var atual = $sel.val();
+	$sel.empty().append('<option value="0">Todos do campus</option>');
+	$.each(institutos || [], function(i, inst) {
+		var rotulo = inst.sigla + (inst.nome ? ' - ' + inst.nome : '');
+		$sel.append('<option value="' + parseInt(inst.id, 10) + '">' + SugestorEscapeHtml(rotulo) + '</option>');
+	});
+	if(atual)
+		$sel.val(atual);
+	sugestor_institutos_carregados = true;
+};
+var SugestorAdicionarTurma = function(disc, turma, $btn) {
+	SugestorLimparPreview();
+	$btn.prop('disabled', true).text('Adicionando...');
+	var concluir = function() {
+		var $li = $("#li_oferecimento_" + turma.id);
+		if($li.length === 0) {
+			SugestorAtualizarSeAberto();
+			return;
+		}
+		var O = $li.data('Oferecimento');
+		if(!O) {
+			SugestorAtualizarSeAberto();
+			return;
+		}
+		if(O.adicionado) {
+			SugestorAtualizarSeAberto();
+			return;
+		}
+		if(!O.possivel) {
+			$.guaycuru.confirmacao('Esta turma conflita com um hor&aacute;rio j&aacute; ocupado na sua grade.');
+			$btn.prop('disabled', false).text('+ Adicionar');
+			SugestorAtualizarSeAberto();
+			return;
+		}
+		PlanejadorAdicionarOferecimento(O, true, true);
+	};
+	if($("#li_oferecimento_" + turma.id).length > 0) {
+		concluir();
+	} else {
+		PlanejadorAdicionarEletiva(disc.id, concluir);
+	}
+};
+var SugestorRenderizarCard = function(disc) {
+	var $card = $('<div class="sugestor_card"></div>');
+	var $cab = $('<div class="sugestor_card_cabecalho"></div>');
+	var tituloHtml = '<a href="' + SugestorEscapeHtml(disc.url) + '" target="_blank" rel="noopener noreferrer" class="sugestor_sigla">' +
+		SugestorEscapeHtml(disc.sigla) + '</a> ' +
+		'<span class="sugestor_nome">' + SugestorEscapeHtml(disc.nome) + '</span> ' +
+		'<span class="sugestor_creditos">(' + parseInt(disc.creditos, 10) + ' cr.)</span>';
+	$cab.append('<div class="sugestor_card_titulo">' + tituloHtml + '</div>');
+
+	var $badges = $('<div class="sugestor_badges"></div>');
+	var catTexto = disc.categoria_label + (disc.regra && disc.categoria === 'semi_livre' ? ' (' + disc.regra + ')' : '');
+	$badges.append('<span class="sugestor_badge sugestor_badge_' + SugestorEscapeHtml(disc.categoria) + '">' + SugestorEscapeHtml(catTexto) + '</span>');
+	if(disc.instituto_sigla)
+		$badges.append('<span class="sugestor_badge sugestor_badge_inst" title="' + SugestorEscapeHtml(disc.instituto_nome || '') + '">' + SugestorEscapeHtml(disc.instituto_sigla) + '</span>');
+	if(disc.quinzenal)
+		$badges.append('<span class="sugestor_badge sugestor_badge_info">Quinzenal</span>');
+	if(disc.aa200)
+		$badges.append('<span class="sugestor_badge sugestor_badge_aviso" title="Depende de autoriza&ccedil;&atilde;o (AA200)">AA200</span>');
+	$cab.append($badges);
+	$card.append($cab);
+
+	var $turmas = $('<div class="sugestor_turmas"></div>');
+	$.each(disc.turmas || [], function(j, turma) {
+		var $linha = $('<div class="sugestor_turma"></div>');
+		if(turma.viola_reserva)
+			$linha.addClass('sugestor_turma_viola');
+
+		var profsTxt = 'Docente(s) desconhecido(s)';
+		var melhorMediap = -1;
+		if(turma.professores && turma.professores.length > 0) {
+			var nomes = [];
+			$.each(turma.professores, function(k, p) {
+				nomes.push(p.nome);
+				if(p.mediap > melhorMediap)
+					melhorMediap = p.mediap;
+			});
+			profsTxt = nomes.join(', ');
+		}
+
+		var infoHtml = '<div class="sugestor_turma_info">' +
+			'<span class="sugestor_turma_cod">Turma ' + SugestorEscapeHtml(turma.turma) + '</span>' +
+			'<span class="sugestor_turma_hor">' + SugestorEscapeHtml(turma.horarios_texto) + '</span>' +
+			'<span class="sugestor_turma_vagas">' + parseInt(turma.vagas, 10) + ' vaga(s)</span>' +
+			(turma.viola_reserva ? '<span class="sugestor_badge sugestor_badge_erro">Viola reserva</span>' : '') +
+			'<div class="sugestor_turma_prof">' + SugestorEscapeHtml(profsTxt) +
+			(melhorMediap > 0 ? ' <span class="sugestor_estrelas_inline" title="Avalia&ccedil;&atilde;o geral"><span class="estrelas" style="width: ' + parseInt(melhorMediap, 10) + 'px;">&nbsp;</span></span>' : '') +
+			'</div>' +
+			'</div>';
+		$linha.append(infoHtml);
+
+		var $btn = $('<button type="button" class="sugestor_btn_add">+ Adicionar</button>');
+		$btn.click(function(e) {
+			e.stopPropagation();
+			SugestorAdicionarTurma(disc, turma, $btn);
+		});
+		$linha.append($btn);
+
+		if(turma.events && turma.events.length > 0) {
+			$linha.bind({
+				mouseenter: function() {
+					SugestorLimparPreview();
+					sugestor_preview_source = {
+						events: turma.events,
+						editable: false,
+						color: '#2E6E9E',
+						textColor: '#FFFFFF'
+					};
+					calendario.fullCalendar('addEventSource', sugestor_preview_source);
+				},
+				mouseleave: function() {
+					SugestorLimparPreview();
+				}
+			});
+		}
+
+		$turmas.append($linha);
+	});
+	$card.append($turmas);
+	return $card;
+};
+var PlanejadorAbrirSugestor = function(janela) {
+	sugestor_aberto = true;
+	if(janela !== undefined) {
+		sugestor_janela = janela;
+		SugestorRenderizarJanela();
+	}
+	$("#planejador_sugestor").slideDown('fast');
+	PlanejadorBuscarSugestoes(false);
+};
+var PlanejadorBuscarSugestoes = function(anexar) {
+	SugestorLimparPreview();
+	if(!anexar) {
+		sugestor_offset = 0;
+		$("#sugestor_resultados").html('<div class="sugestor_vazio"><img src="' + CONFIG_URL + 'web/images/loading.gif" alt="..." /> Buscando eletivas compat&iacute;veis com sua grade e seu campus...</div>');
+		$("#sugestor_rodape").hide();
+	} else {
+		$("#sugestor_carregar_mais").prop('disabled', true).text('Carregando...');
+	}
+
+	var seq = ++sugestor_req_seq;
+	var params = {
+		a: 'se',
+		id: id_planejado,
+		tipo: $("#sugestor_tipo").val(),
+		instituto: $("#sugestor_instituto").val(),
+		creditos: $("#sugestor_creditos").val(),
+		turno: $("#sugestor_turno").val(),
+		busca: $("#sugestor_busca").val(),
+		ordem: $("#sugestor_ordem").val(),
+		ocultar_viola_reserva: $("#sugestor_ocultar_reserva").is(':checked') ? 't' : 'f',
+		ocultar_aa200: $("#sugestor_ocultar_aa200").is(':checked') ? 't' : 'f',
+		incluir_sem_horario: $("#sugestor_sem_horario").is(':checked') ? 't' : 'f',
+		offset: sugestor_offset
+	};
+	if(sugestor_janela) {
+		params.dia = sugestor_janela.dia;
+		params.hora_inicio = sugestor_janela.hora_inicio;
+		params.hora_fim = sugestor_janela.hora_fim;
+	}
+
+	$.post(CONFIG_URL + 'ajax/planejador.php', params, function(data) {
+		if(seq !== sugestor_req_seq)
+			return;
+		$("#sugestor_carregar_mais").prop('disabled', false).text('Carregar mais eletivas');
+
+		if(!data || data.ok === false) {
+			var msg = (data && data.erro) ? SugestorEscapeHtml(data.erro) : 'N&atilde;o foi poss&iacute;vel carregar sugest&otilde;es de eletivas.';
+			$("#sugestor_resultados").html('<div class="sugestor_vazio">' + msg + '</div>');
+			$("#sugestor_contador").text('');
+			$("#sugestor_rodape").hide();
+			return;
+		}
+
+		if(data.periodo_nome)
+			$("#sugestor_periodo_badge").text(data.periodo_nome).show();
+		$("#sugestor_campus_badge").text('Campus: ' + data.campus_nome);
+		SugestorPopularInstitutos(data.institutos);
+		SugestorRenderizarResumo(data);
+
+		if(data.total_disciplinas === 0) {
+			if(data.periodo_sem_oferecimentos) {
+				$("#sugestor_contador").text('Nenhum oferecimento sincronizado para ' + (data.periodo_nome || 'este per\u00edodo') + '.');
+				$("#sugestor_resultados").html(
+					'<div class="sugestor_vazio">O caderno de hor&aacute;rios de <strong>' + SugestorEscapeHtml(data.periodo_nome || '') + '</strong> ainda n&atilde;o possui oferecimentos abertos sincronizados no GDE.</div>'
+				);
+			} else if((!data.tem_eletivas_curriculo) && ($("#sugestor_tipo").val() !== 'todas')) {
+				$("#sugestor_contador").text('Sem blocos de eletivas pendentes no seu curr\u00edculo.');
+				$("#sugestor_resultados").html(
+					'<div class="sugestor_vazio">Voc&ecirc; j&aacute; cumpriu todos os cr&eacute;ditos de eletivas do seu cat&aacute;logo (ou seu curso n&atilde;o possui blocos de eletivas pendentes). ' +
+					'Se quiser explorar disciplinas extra-curriculares de <strong>' + SugestorEscapeHtml(data.campus_nome) + '</strong>, altere o filtro <strong>Tipo</strong> para &ldquo;Todas do meu campus (incl. extra-curriculares)&rdquo;.</div>'
+				);
+			} else {
+				$("#sugestor_contador").text('Nenhuma eletiva encontrada com os filtros atuais.');
+				$("#sugestor_resultados").html(
+					'<div class="sugestor_vazio">Nenhuma eletiva do campus <strong>' + SugestorEscapeHtml(data.campus_nome) + '</strong> encaixou na sua grade com os filtros atuais. ' +
+					'Tente ajustar o turno, instituto, tipo de eletiva ou desmarcar &ldquo;Ocultar viola&ccedil;&atilde;o de reserva&rdquo;.</div>'
+				);
+			}
+			$("#sugestor_rodape").hide();
+			return;
+		}
+
+		$("#sugestor_contador").html(
+			'Encontradas <strong>' + data.total_disciplinas + '</strong> disciplina(s) (' + data.total_turmas + ' turma(s)) em <strong>' +
+			SugestorEscapeHtml(data.campus_nome) + '</strong> que encaixam na sua grade.'
+		);
+
+		var $res = $("#sugestor_resultados");
+		if(!anexar)
+			$res.empty();
+
+		$.each(data.sugestoes || [], function(i, disc) {
+			$res.append(SugestorRenderizarCard(disc));
+		});
+
+		sugestor_offset = data.offset + (data.sugestoes ? data.sugestoes.length : 0);
+		if(data.tem_mais)
+			$("#sugestor_rodape").show();
+		else
+			$("#sugestor_rodape").hide();
+	}).fail(function() {
+		if(seq !== sugestor_req_seq)
+			return;
+		$("#sugestor_carregar_mais").prop('disabled', false).text('Carregar mais eletivas');
+		$("#sugestor_resultados").html('<div class="sugestor_vazio">Erro ao buscar sugest&otilde;es. Por favor, tente novamente.</div>');
 	});
 };
 var PlanejadorBindMostrarInfo = function(elemento, Oferecimento) {
@@ -504,9 +819,10 @@ $(document).ready(function() {
 				PlanejadorRemoverOferecimento(Oferecimento, true, true, false);
 			} else {
 				$.post(CONFIG_URL + 'ajax/planejador.php', {id: id_planejado, a: 're', ide: event.id.replace('extra_', '')}, function(res) {
-					if(res && res.ok)
+					if(res && res.ok) {
 						PlanejadorRemoverExtra(event);
-					else {
+						SugestorAtualizarSeAberto();
+					} else {
 						if (res.error)
 							var msg = res.error;
 						else
@@ -528,6 +844,8 @@ $(document).ready(function() {
 							var msg = 'Ocorreu um erro inesperado. Por favor, tente novamente mais tarde.';
 						$.guaycuru.confirmacao(msg);
 						revertFunc();
+					} else {
+						SugestorAtualizarSeAberto();
 					}
 				});
 			}
@@ -544,6 +862,8 @@ $(document).ready(function() {
 							var msg = 'Ocorreu um erro inesperado. Por favor, tente novamente mais tarde.';
 						$.guaycuru.confirmacao(msg);
 						revertFunc();
+					} else {
+						SugestorAtualizarSeAberto();
 					}
 				});
 			}
@@ -555,7 +875,7 @@ $(document).ready(function() {
 			var foi = new Object;
 			
 			// Limpa o menu
-			$("#hmenu_all li").not("#hmenu_titulo, #planejador_extra, #buscar_oferecimentos").each(function() {
+			$("#hmenu_all li").not("#hmenu_titulo, #planejador_extra, #buscar_oferecimentos, #sugerir_eletivas_horario").each(function() {
 				$(this).remove();
 			});
 			
@@ -599,6 +919,17 @@ $(document).ready(function() {
 			$("#buscar_oferecimentos").unbind('click');
 			$('#buscar_oferecimentos').click(function() {
 				window.open(CONFIG_URL + 'busca/?t=tab_oferecimentos&periodo='+periodo+'&dia='+d+'&horario='+hr1+'&resultados_pagina=20&buscar=+#tab_oferecimentos');
+			});
+
+			// Abre o sugestor de eletivas ja filtrado para o horario selecionado
+			$("#sugerir_eletivas_horario").unbind('click');
+			$("#sugerir_eletivas_horario").click(function(e) {
+				e.preventDefault();
+				$(document).click();
+				PlanejadorAbrirSugestor({dia: parseInt(d, 10), hora_inicio: hr1, hora_fim: hr2});
+				$('html, body').animate({scrollTop: $("#planejador_sugestor").offset().top - 20}, 250);
+				e.stopPropagation();
+				return false;
 			});
 			
 			$("#hidden_hmenu_all").triggerHandler(jsEvent); // Abre o menu
@@ -744,6 +1075,38 @@ $(document).ready(function() {
 			$(this).data('id_timeout', id_timeout);
 		}
 	});
-	$.guaycuru.tooltip("TT_eletivas", "Eletiva:", "Digite a sigla ou o nome da disciplina eletiva que deseja adicionar.", {});
-	$.guaycuru.tooltip("TT_planejador_dicas", "Dicas:", "<ul><li>Clique e arraste o mouse em algum hor&aacute;rio / faixa de hor&aacute;rios para uma lista de poss&iacute;veis oferecimentos, ou para adicionar um est&aacute;gio / atividade extra-curricular.</li><li>A integraliza&ccedil;&atilde;o e o CP / CPF correspondem ao per&iacute;odo planejado, com os dados atuais do planejador.</li><li>Para excluir um oferecimento / est&aacute;gio, clique no mesmo.", {});
+	$("#btn_sugerir_eletivas").click(function() {
+		if(sugestor_aberto && !sugestor_janela) {
+			sugestor_aberto = false;
+			SugestorLimparPreview();
+			$("#planejador_sugestor").slideUp('fast');
+		} else {
+			PlanejadorAbrirSugestor(null);
+		}
+	});
+	$("#sugestor_fechar").click(function(e) {
+		e.preventDefault();
+		sugestor_aberto = false;
+		SugestorLimparPreview();
+		$("#planejador_sugestor").slideUp('fast');
+	});
+	$("#sugestor_tipo, #sugestor_instituto, #sugestor_turno, #sugestor_creditos, #sugestor_ordem, #sugestor_ocultar_reserva, #sugestor_ocultar_aa200, #sugestor_sem_horario").change(function() {
+		if(sugestor_aberto)
+			PlanejadorBuscarSugestoes(false);
+	});
+	$("#sugestor_busca").keyup(function() {
+		if(!sugestor_aberto)
+			return;
+		if(sugestor_busca_timer)
+			clearTimeout(sugestor_busca_timer);
+		sugestor_busca_timer = setTimeout(function() {
+			PlanejadorBuscarSugestoes(false);
+		}, 350);
+	});
+	$("#sugestor_carregar_mais").click(function() {
+		if(sugestor_aberto)
+			PlanejadorBuscarSugestoes(true);
+	});
+	$.guaycuru.tooltip("TT_eletivas", "Eletiva:", "Digite a sigla ou o nome da disciplina eletiva que deseja adicionar, ou clique em Sugerir Eletivas para encontrar op&ccedil;&otilde;es do seu campus que encaixam na grade.", {});
+	$.guaycuru.tooltip("TT_planejador_dicas", "Dicas:", "<ul><li>Clique e arraste o mouse em algum hor&aacute;rio / faixa de hor&aacute;rios para uma lista de poss&iacute;veis oferecimentos, sugerir eletivas naquele hor&aacute;rio, ou adicionar um est&aacute;gio / atividade extra-curricular.</li><li>A integraliza&ccedil;&atilde;o e o CP / CPF correspondem ao per&iacute;odo planejado, com os dados atuais do planejador.</li><li>Para excluir um oferecimento / est&aacute;gio, clique no mesmo.", {});
 });

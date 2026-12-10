@@ -63,6 +63,7 @@ $periodo = $Planejado->getPeriodo(true)->getID();
 <script type="text/javascript">
 	// <![CDATA[
 	$(document).ready(function() {
+		nc = <?= count($cores); ?>;
 		nce = <?= $nce; ?>;
 		periodo = '<?= $periodo; ?>';
 		InicializarPlanejador('<?= $id; ?>');
@@ -131,13 +132,77 @@ $periodo = $Planejado->getPeriodo(true)->getID();
 	<span class="formInfo"><a href="#" id="TT_planejador_dicas">Dicas de uso</a></span>
 </div>
 <div id="planejador_adicionar">
-	Adicionar Eletiva: <input type="text" name="sigla_eletiva" id="sigla_eletiva" style="width: 250px;" /> <span class="formInfo"><a href="#" id="TT_eletivas">?</a></span>
+	Adicionar Eletiva: <input type="text" name="sigla_eletiva" id="sigla_eletiva" style="width: 170px;" /> <span class="formInfo"><a href="#" id="TT_eletivas">?</a></span>
+	<button type="button" id="btn_sugerir_eletivas" class="sugestor_botao">Sugerir Eletivas</button>
 </div>
 <div id="planejador_calendario"></div>
 <div id="planejador_disciplinas">
 	<div class="planejador_semestre" style="display: none;">
 		<div class="planejador_semestre_numero">*</div>
 		<div id="psd_dN" class="planejador_semestre_disciplinas"></div>
+	</div>
+</div>
+<div id="planejador_sugestor" style="display: none;">
+	<div id="sugestor_topo">
+		<div id="sugestor_titulo_wrap">
+			<strong>Sugestor de Eletivas</strong>
+			<span id="sugestor_periodo_badge" class="sugestor_campus_badge" style="display: none;"></span>
+			<span id="sugestor_campus_badge" class="sugestor_campus_badge">Campus: ...</span>
+		</div>
+		<a href="#" id="sugestor_fechar">Fechar</a>
+	</div>
+	<div id="sugestor_resumo_curriculo"></div>
+	<div id="sugestor_filtro_horario" style="display: none;"></div>
+	<div id="sugestor_filtros">
+		<div class="sugestor_filtros_linha">
+			<label for="sugestor_tipo">Tipo:</label>
+			<select id="sugestor_tipo">
+				<option value="curriculo">Somente eletivas do meu curr&iacute;culo</option>
+				<option value="fechada_semi">Apenas fechadas / semi-livres</option>
+				<option value="todas">Todas do meu campus (incl. extra-curriculares)</option>
+			</select>
+			<label for="sugestor_instituto">Instituto:</label>
+			<select id="sugestor_instituto">
+				<option value="0">Todos do campus</option>
+			</select>
+			<label for="sugestor_turno">Turno:</label>
+			<select id="sugestor_turno">
+				<option value="">Qualquer</option>
+				<option value="manha">Manh&atilde; (7h&ndash;12h)</option>
+				<option value="tarde">Tarde (13h&ndash;18h)</option>
+				<option value="noite">Noite (19h&ndash;23h)</option>
+			</select>
+			<label for="sugestor_creditos">Cr&eacute;ditos:</label>
+			<select id="sugestor_creditos">
+				<option value="">Qualquer</option>
+				<option value="2">2</option>
+				<option value="4">4</option>
+				<option value="6">6</option>
+				<option value="8+">8+</option>
+			</select>
+		</div>
+		<div class="sugestor_filtros_linha">
+			<label for="sugestor_busca">Filtrar:</label>
+			<input type="text" id="sugestor_busca" placeholder="Sigla ou nome..." />
+			<label for="sugestor_ordem">Ordenar:</label>
+			<select id="sugestor_ordem">
+				<option value="relevancia">Relev&acirc;ncia (curr&iacute;culo)</option>
+				<option value="sigla">Sigla (A&ndash;Z)</option>
+				<option value="creditos">Cr&eacute;ditos (maior)</option>
+				<option value="avaliacao">Melhor avalia&ccedil;&atilde;o</option>
+			</select>
+			<label class="sugestor_check"><input type="checkbox" id="sugestor_ocultar_reserva" checked="checked" /> Ocultar viola&ccedil;&atilde;o de reserva</label>
+			<label class="sugestor_check"><input type="checkbox" id="sugestor_ocultar_aa200" /> Ocultar AA200</label>
+			<label class="sugestor_check"><input type="checkbox" id="sugestor_sem_horario" /> Incluir sem hor&aacute;rio</label>
+		</div>
+	</div>
+	<div id="sugestor_status">
+		<span id="sugestor_contador"></span>
+		<span id="sugestor_dica">Passe o mouse em uma turma para pr&eacute;-visualizar na grade.</span>
+	</div>
+	<div id="sugestor_resultados"></div>
+	<div id="sugestor_rodape" style="display: none;">
+		<button type="button" id="sugestor_carregar_mais" class="sugestor_botao">Carregar mais eletivas</button>
 	</div>
 </div>
 <div id="div_novo_extra">

@@ -922,8 +922,16 @@ class Arvore {
 		return $this->Eletivas_Faltantes;
 	}
 
+	public function getCreditos_Eletivas_Faltantes() {
+		return (is_array($this->creditos_eletivas_fantantes)) ? $this->creditos_eletivas_fantantes : array();
+	}
+
 	public function getSiglas_Obrigatorias() {
 		return $this->siglas_obrigatorias;
+	}
+
+	public function getSiglas_Por_Equivalencia() {
+		return (is_array($this->siglas_por_equivalencia)) ? $this->siglas_por_equivalencia : array();
 	}
 
 	public function getSiglas_Atuais() {
