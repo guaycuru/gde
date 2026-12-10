@@ -82,6 +82,16 @@ class SugestorEletivasTest extends TestCase {
 		$this->assertSame(array(array(2, 12), array(2, 13)), $slots);
 	}
 
+	public function testHorariosExtraPreservaSegundosNoLimiteExclusivoDeHora() {
+		// Terminando exatamente as 13:00:00 deixa o slot das 13h livre
+		$exato = SugestorEletivas::Horarios_Extra($this->extra(1, '12:00:00', '13:00:00'));
+		$this->assertSame(array(array(2, 12)), $exato);
+
+		// Terminando as 13:00:01 invade o slot das 13h em 1 segundo e precisa bloquea-lo
+		$umSegundo = SugestorEletivas::Horarios_Extra($this->extra(1, '12:00:00', '13:00:01'));
+		$this->assertSame(array(array(2, 12), array(2, 13)), $umSegundo);
+	}
+
 	// -- Conflitos na Grade --------------------------------------------------
 
 	public function testOferecimentoEncaixaEConflitaComAulasEExtras() {
@@ -141,6 +151,18 @@ class SugestorEletivasTest extends TestCase {
 		$ocupados2 = SugestorEletivas::Mapa_Horarios_Ocupados($P);
 		$Terceira = $this->oferecimento($this->disciplina('F 329', true), array(array(4, 14)));
 		$this->assertFalse(SugestorEletivas::Oferecimento_Encaixa($Terceira, $ocupados2));
+
+		// Uma unica turma quinzenal com 2 salas no mesmo horario conta apenas 1 vez
+		$PMultiSala = new Planejado();
+		$PMultiSala->setOferecimentos(array(
+			$this->oferecimento($this->disciplina('F 129', true), array(
+				array(4, 14, 'CB01'),
+				array(4, 14, 'CB02'),
+			)),
+		));
+		$ocupadosMulti = SugestorEletivas::Mapa_Horarios_Ocupados($PMultiSala);
+		$this->assertSame(1, $ocupadosMulti[4][14]['quinzenais']);
+		$this->assertTrue(SugestorEletivas::Oferecimento_Encaixa($OutraQuinzenal, $ocupadosMulti));
 	}
 
 	// -- Filtros de turno e janela dia/hora ----------------------------------

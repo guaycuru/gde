@@ -218,7 +218,7 @@ class Campus {
 
 	/**
 	 * Determina o campus de um Usuario a partir do seu curso (ou do curriculo
-	 * na Arvore quando o numero do curso e novo/desconhecido).
+	 * completo na Arvore quando o numero do curso e novo/desconhecido).
 	 *
 	 * @param Usuario $Usuario
 	 * @param Arvore|null $Arvore
@@ -233,31 +233,55 @@ class Campus {
 		if($campus !== null)
 			return $campus;
 
-		// Fallback via disciplinas obrigatorias do curriculo (cobre cursos novos
-		// cujo numero ainda nao esteja na lista estatica)
+		// Fallback via curriculo completo (nao podado por disciplinas ja cursadas)
+		// para cursos novos cujo numero ainda nao esteja na lista estatica
 		if($Arvore !== null) {
 			$contagem = array();
-			foreach($Arvore->getDisciplinas() as $lista) {
-				foreach($lista as $Disciplina) {
-					if(!($Disciplina instanceof Disciplina))
+			$curriculos = $Arvore->getCurriculos();
+			if(count($curriculos) > 0) {
+				foreach($curriculos as $Cur) {
+					if(!($Cur instanceof Curriculo))
 						continue;
-					$c = self::Da_Disciplina($Disciplina);
+					$sigla = strtoupper(trim((string)$Cur->getSigla(false)));
+					if(($sigla === Curriculo::ELETIVA) || ($sigla === Curriculo::LINGUAS))
+						continue;
+					$Disc = $Cur->getDisciplina(false);
+					$c = ($Disc !== null) ? self::Da_Disciplina($Disc) : null;
+					if($c === null)
+						$c = self::Do_Prefixo_Disciplina($sigla);
 					if($c !== null) {
 						if(!isset($contagem[$c]))
 							$contagem[$c] = 0;
 						$contagem[$c]++;
 					}
 				}
+			} else {
+				foreach($Arvore->getDisciplinas() as $lista) {
+					foreach($lista as $Disciplina) {
+						if(!($Disciplina instanceof Disciplina))
+							continue;
+						$c = self::Da_Disciplina($Disciplina);
+						if($c !== null) {
+							if(!isset($contagem[$c]))
+								$contagem[$c] = 0;
+							$contagem[$c]++;
+						}
+					}
+				}
 			}
+
 			if(count($contagem) > 0) {
 				arsort($contagem);
 				$campi = array_keys($contagem);
+				// Em caso de empate entre campi, falha fechado (retorna null)
+				if((count($campi) > 1) && ($contagem[$campi[0]] === $contagem[$campi[1]]))
+					return null;
 				return $campi[0];
 			}
 		}
 
-		// Se ha um curso valido de graduacao sem match especifico, assume Campinas
-		return self::Do_Curso($Curso, true);
+		// Curso nao mapeado e sem evidencia clara no curriculo -> fail-closed
+		return null;
 	}
 
 	/**
@@ -400,6 +424,23 @@ class Campus {
 	}
 
 	/**
+	 * Extrai o conjunto de campi fisicos distintos reconhecidos nas salas das
+	 * dimensoes de um Oferecimento.
+	 *
+	 * @param Oferecimento $Oferecimento
+	 * @return string[]
+	 */
+	public static function Campi_Das_Salas(Oferecimento $Oferecimento) {
+		$campi = array();
+		foreach($Oferecimento->getDimensoes() as $Dimensao) {
+			$c = self::Da_Sala($Dimensao->getSala(false));
+			if($c !== null)
+				$campi[$c] = true;
+		}
+		return array_keys($campi);
+	}
+
+	/**
 	 * Extrai o conjunto de campi distintos presentes nas reservas de curso de
 	 * um Oferecimento (ignora reservas com curso = null, que indicam turma
 	 * sem reserva).
@@ -424,28 +465,25 @@ class Campus {
 	 * Determina o campus de um Oferecimento especifico (turma).
 	 *
 	 * Precedencia:
-	 *  1. Sala(s) fisica(s) das dimensoes (quando identificadas e unanimes);
+	 *  1. Sala(s) fisica(s) das dimensoes (unanime -> campus; conflitantes -> null
+	 *     sem cair em fallbacks de reserva/disciplina);
 	 *  2. Reservas de vaga por curso (quando todas apontam para um unico campus,
 	 *     capturando turmas da CEL/REIT oferecidas em Limeira ou Piracicaba);
 	 *  3. Disciplina (instituto ou prefixo da sigla).
 	 *
-	 * Retorna null se o campus for indeterminado ou multi-campus.
+	 * Retorna null se o campus for indeterminado, conflitante ou multi-campus.
 	 *
 	 * @param Oferecimento $Oferecimento
 	 * @return string|null
 	 */
 	public static function Do_Oferecimento(Oferecimento $Oferecimento) {
 		// 1. Salas das dimensoes
-		$campi_salas = array();
-		foreach($Oferecimento->getDimensoes() as $Dimensao) {
-			$c = self::Da_Sala($Dimensao->getSala(false));
-			if($c !== null)
-				$campi_salas[$c] = true;
-		}
-		if(count($campi_salas) === 1) {
-			$lista = array_keys($campi_salas);
-			return $lista[0];
-		}
+		$campi_salas = self::Campi_Das_Salas($Oferecimento);
+		if(count($campi_salas) === 1)
+			return $campi_salas[0];
+		if(count($campi_salas) > 1)
+			// Salas fisicas reconhecidas em campi diferentes -> rejeita sem usar fallback
+			return null;
 
 		// 2. Reservas de curso da turma (se todas do mesmo campus)
 		$campi_reservas = self::Campi_Das_Reservas($Oferecimento);
@@ -462,12 +500,12 @@ class Campus {
 	/**
 	 * Verifica se um Oferecimento pertence (ou e compativel com) o campus do aluno.
 	 *
-	 * Fail-closed: quando o campus do oferecimento nao pode ser determinado,
-	 * retorna false por padrao para nunca vazar turmas de Campinas para Limeira
-	 * ou Piracicaba (e vice-versa), exceto quando:
-	 *  - a turma tem reservas multi-campus que incluem explicitamente $campus; ou
-	 *  - $permitir_indeterminado === true (ex.: eletiva fechada listada no
-	 *    proprio curriculo do curso do aluno).
+	 * Fail-closed: quando o campus do oferecimento nao pode ser determinado ou
+	 * possui salas fisicas em campi conflitantes, retorna false por padrao para
+	 * nunca vazar turmas entre Campinas, Limeira e Piracicaba, exceto quando:
+	 *  - nao ha conflito fisico de salas e a turma tem reservas multi-campus que
+	 *    incluem explicitamente $campus; ou
+	 *  - nao ha conflito fisico de salas e $permitir_indeterminado === true.
 	 *
 	 * @param Oferecimento $Oferecimento
 	 * @param string $campus
@@ -476,6 +514,10 @@ class Campus {
 	 */
 	public static function Oferecimento_Do_Campus(Oferecimento $Oferecimento, $campus, $permitir_indeterminado = false) {
 		if(!self::Valido($campus))
+			return false;
+
+		// Salas fisicas em campi conflitantes nunca pertencem a um unico campus
+		if(count(self::Campi_Das_Salas($Oferecimento)) > 1)
 			return false;
 
 		$campus_oferecimento = self::Do_Oferecimento($Oferecimento);

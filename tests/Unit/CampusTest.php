@@ -5,6 +5,7 @@ namespace GDE\Tests\Unit;
 use GDE\Aluno;
 use GDE\Arvore;
 use GDE\Campus;
+use GDE\Curriculo;
 use GDE\Curso;
 use GDE\Dimensao;
 use GDE\Disciplina;
@@ -16,9 +17,10 @@ use GDE\Usuario;
 use PHPUnit\Framework\TestCase;
 
 class ArvoreCampusFake extends Arvore {
-	public function __construct(array $disciplinas) {
+	public function __construct(array $disciplinas, array $curriculos = array()) {
 		$R = new \ReflectionClass(Arvore::class);
 		$R->getProperty('Disciplinas')->setValue($this, $disciplinas);
+		$R->getProperty('Curriculos')->setValue($this, $curriculos);
 	}
 }
 
@@ -145,6 +147,48 @@ class CampusTest extends TestCase {
 		$this->assertSame(Campus::LIMEIRA, Campus::Do_Usuario($U, $Arvore));
 	}
 
+	public function testCampusDoUsuarioUsaCurriculoCompletoMesmoAposEliminarObrigatorias() {
+		$U = new Usuario();
+		$U->setCurso($this->curso(199, 'G', 'Curso Novo Sem Campus No Nome'));
+
+		// Curriculo completo tem 2 de Limeira e 1 de Campinas; pendentes tem apenas a de Campinas
+		$c1 = new Curriculo();
+		$c1->setSigla('SI100');
+		$c1->setDisciplina($this->disciplina('SI100', $this->instituto('FT')));
+		$c2 = new Curriculo();
+		$c2->setSigla('NC103');
+		$c2->setDisciplina($this->disciplina('NC103', $this->instituto('FCA')));
+		$c3 = new Curriculo();
+		$c3->setSigla('MC102');
+		$c3->setDisciplina($this->disciplina('MC102', $this->instituto('IC')));
+
+		$Arvore = new ArvoreCampusFake(
+			array(1 => array($c3->getDisciplina(false))),
+			array($c1, $c2, $c3)
+		);
+
+		$this->assertSame(Campus::LIMEIRA, Campus::Do_Usuario($U, $Arvore));
+	}
+
+	public function testCampusDoUsuarioRetornaNullEmEmpateOuCursoNaoMapeadoSemCurriculo() {
+		$U = new Usuario();
+		$U->setCurso($this->curso(199, 'G', 'Curso Novo Sem Campus No Nome'));
+
+		// Sem curriculo -> retorna null (nao assume Campinas)
+		$this->assertNull(Campus::Do_Usuario($U));
+
+		// Empate 1 Limeira x 1 Campinas -> retorna null
+		$cLim = new Curriculo();
+		$cLim->setSigla('SI100');
+		$cLim->setDisciplina($this->disciplina('SI100', $this->instituto('FT')));
+		$cCps = new Curriculo();
+		$cCps->setSigla('MC102');
+		$cCps->setDisciplina($this->disciplina('MC102', $this->instituto('IC')));
+		$ArvoreEmpate = new ArvoreCampusFake(array(), array($cLim, $cCps));
+
+		$this->assertNull(Campus::Do_Usuario($U, $ArvoreEmpate));
+	}
+
 	// -- Institutos e Prefixos -----------------------------------------------
 
 	public function testCampusDeInstitutos() {
@@ -244,5 +288,23 @@ class CampusTest extends TestCase {
 
 		$this->assertFalse(Campus::Oferecimento_Do_Campus($TurmaCampinas, Campus::LIMEIRA, true));
 		$this->assertFalse(Campus::Oferecimento_Do_Campus($TurmaCampinas, Campus::PIRACICABA, true));
+	}
+
+	public function testTurmaComSalasEmCampiConflitantesEhRejeitadaSemFallback() {
+		$FT = $this->disciplina('SI405', $this->instituto('FT', '', true, 33));
+		$SalaLim = new Sala();
+		$SalaLim->setNome('LP01');
+		$SalaLim->setId_Unidade(33);
+		$SalaPir = new Sala();
+		$SalaPir->setNome('FO01');
+		$SalaPir->setId_Unidade(35);
+
+		$TurmaConflito = $this->oferecimento($FT, array($SalaLim, $SalaPir), array($this->curso(94, 'G')));
+
+		$this->assertNull(Campus::Do_Oferecimento($TurmaConflito));
+		$this->assertFalse(Campus::Oferecimento_Do_Campus($TurmaConflito, Campus::LIMEIRA, false));
+		$this->assertFalse(Campus::Oferecimento_Do_Campus($TurmaConflito, Campus::LIMEIRA, true));
+		$this->assertFalse(Campus::Oferecimento_Do_Campus($TurmaConflito, Campus::PIRACICABA, false));
+		$this->assertFalse(Campus::Oferecimento_Do_Campus($TurmaConflito, Campus::CAMPINAS, false));
 	}
 }

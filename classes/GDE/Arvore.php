@@ -922,6 +922,10 @@ class Arvore {
 		return $this->Eletivas_Faltantes;
 	}
 
+	public function getCurriculos() {
+		return (is_array($this->Curriculos)) ? $this->Curriculos : array();
+	}
+
 	public function getCreditos_Eletivas_Faltantes() {
 		return (is_array($this->creditos_eletivas_fantantes)) ? $this->creditos_eletivas_fantantes : array();
 	}

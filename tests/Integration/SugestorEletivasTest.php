@@ -423,13 +423,20 @@ class SugestorEletivasTest extends IntegrationTestCase {
 		$this->assertNotContains('DO010', $siglas);
 		$this->assertNotContains('SI100', $siglas);
 
-		// Dropdown de institutos so traz institutos de Limeira
+		// Dropdown de institutos traz FT, FCA e tambem CEL (que oferece turma L em Limeira)
 		$instSiglas = array_map(function($i) { return $i['sigla']; }, $Ret['institutos']);
 		$this->assertContains('FT', $instSiglas);
 		$this->assertContains('FCA', $instSiglas);
+		$this->assertContains('CEL', $instSiglas);
 		$this->assertNotContains('IC', $instSiglas);
 		$this->assertNotContains('IFCH', $instSiglas);
 		$this->assertNotContains('FOP', $instSiglas);
+
+		// Filtrar por CEL em Limeira retorna apenas a turma L (nunca a turma A de Campinas)
+		$RetCel = $this->sugerirFrio($P, $U, array('instituto' => $this->Institutos['CEL']->getId()));
+		$this->assertSame(array('LA001'), $this->siglas($RetCel));
+		$this->assertCount(1, $RetCel['sugestoes'][0]['turmas']);
+		$this->assertSame('L', $RetCel['sugestoes'][0]['turmas'][0]['turma']);
 	}
 
 	public function testAlunoDePiracicabaRecebeApenasEletivasDePiracicaba() {
@@ -833,5 +840,157 @@ class SugestorEletivasTest extends IntegrationTestCase {
 		$this->assertSame(48, $Ret['sugestoes'][0]['melhor_nota']);
 		$this->assertSame(25, $Ret['sugestoes'][1]['melhor_nota']);
 		$this->assertSame(-1, $Ret['sugestoes'][2]['melhor_nota']);
+	}
+
+	public function testPeriodoSemOferecimentosMantemAvisoMesmoComBuscaAtiva() {
+		$this->seedBase();
+
+		$P20971 = Periodo::Novo(2097, 1);
+		$P20971->Save(false);
+		Base::_EM_Flush();
+
+		// Periodo sem oferecimentos + busca ativa -> continua sinalizando periodo_sem_oferecimentos = true
+		list($U, $P) = $this->alunoComPlanejado('aluno_sem_busca', 200018, $this->Cursos['34_G'], 2022, $P20971);
+		$RetVazio = $this->sugerirFrio($P, $U, array('busca' => 'MC102'));
+		$this->assertTrue($RetVazio['periodo_sem_oferecimentos']);
+		$this->assertSame(array(), $RetVazio['sugestoes']);
+
+		// Periodo sincronizado + busca sem resultado -> periodo_sem_oferecimentos = false
+		list($U2, $P2) = $this->alunoComPlanejado('aluno_com_busca', 200019, $this->Cursos['34_G'], 2022, $this->Atual);
+		$RetBuscaVazia = $this->sugerirFrio($P2, $U2, array('busca' => 'ZZZZ99'));
+		$this->assertFalse($RetBuscaVazia['periodo_sem_oferecimentos']);
+		$this->assertSame(array(), $RetBuscaVazia['sugestoes']);
+	}
+
+	public function testEletivaFechadaSemCampusConfirmadoECursoNaoMapeadoNaInferenciaFalhamFechado() {
+		$this->seedBase();
+
+		// Curso nao mapeado (199)
+		$CursoNovo = $this->curso(199, 'G', 'Curso Novo Desconhecido');
+
+		// Disciplina AB105 referenciada por curso 94 (Limeira) E curso nao mapeado 199 -> inconclusiva
+		$AB105 = $this->disciplina('AB105', 'Eletiva Fechada Sem Campus', 4, null);
+		$this->oferecimento($AB105, 'A', array($this->dimensao('XX09', 5, 16)));
+		foreach(array($this->Cursos['94_G'], $CursoNovo) as $C) {
+			$Cur = new Curriculo();
+			$Cur->setCurso($C);
+			$Cur->setCatalogo(2025);
+			$Cur->setSigla('AB105');
+			$Cur->setDisciplina($AB105);
+			$Cur->setSemestre(5);
+			$Cur->Save(false);
+		}
+
+		// Lista AB105 como eletiva fechada do curso 94 (Limeira): mesmo fechada, sem campus confirmado nao entra
+		$ElFechadaLim = new CurriculoEletiva();
+		$ElFechadaLim->setCurso($this->Cursos['94_G']);
+		$ElFechadaLim->setCatalogo(2022);
+		$ElFechadaLim->setCreditos(4);
+		$Conj = new CurriculoEletivaConjunto();
+		$Conj->setEletiva($ElFechadaLim);
+		$Conj->setSigla('AB105');
+		$Conj->setDisciplina($AB105);
+		$ElFechadaLim->addConjuntos($Conj);
+		$ElFechadaLim->Save(false);
+		Base::_EM_Flush();
+
+		list($U, $P) = $this->alunoComPlanejado('aluno_failclosed', 200020, $this->Cursos['94_G']);
+		$Ret = $this->sugerirFrio($P, $U);
+		$this->assertNotContains('AB105', $this->siglas($Ret));
+	}
+
+	public function testPreRequisitoAA200ComOutraDisciplinaNaMesmaAlternativaPreservaFlag() {
+		$this->seedBase();
+
+		// Disciplina com alternativa unica [AA200, MC102]
+		$MC950 = $this->disciplina('MC950', 'Topicos Com AA200 e MC102', 4, $this->Institutos['IC']);
+		$Pre1 = new PreConjunto();
+		$Pre1->setDisciplina($MC950);
+		$Pre1->setCatalogo('2022');
+		$PL1 = new PreLista();
+		$PL1->setSigla('AA200');
+		$PL1->setParcial(false);
+		$PL2 = new PreLista();
+		$PL2->setSigla('MC102');
+		$PL2->setParcial(false);
+		$Pre1->addLista($PL1);
+		$Pre1->addLista($PL2);
+		$Pre1->Save(false);
+		$this->oferecimento($MC950, 'A', array($this->dimensao('IC05', 6, 14, 3)));
+
+		// Disciplina com 2 alternativas: [AA200, MC102] OU [MC102] -> segunda satisfaz SEM AA200
+		$MC951 = $this->disciplina('MC951', 'Topicos Com Alternativa Sem AA200', 4, $this->Institutos['IC']);
+		$Pre2a = new PreConjunto();
+		$Pre2a->setDisciplina($MC951);
+		$Pre2a->setCatalogo('2022');
+		$PL2a1 = new PreLista();
+		$PL2a1->setSigla('AA200');
+		$PL2a1->setParcial(false);
+		$PL2a2 = new PreLista();
+		$PL2a2->setSigla('MC102');
+		$PL2a2->setParcial(false);
+		$Pre2a->addLista($PL2a1);
+		$Pre2a->addLista($PL2a2);
+		$Pre2a->Save(false);
+		$Pre2b = new PreConjunto();
+		$Pre2b->setDisciplina($MC951);
+		$Pre2b->setCatalogo('2022');
+		$PL2b = new PreLista();
+		$PL2b->setSigla('MC102');
+		$PL2b->setParcial(false);
+		$Pre2b->addLista($PL2b);
+		$Pre2b->Save(false);
+		$this->oferecimento($MC951, 'A', array($this->dimensao('IC06', 6, 16, 3)));
+		Base::_EM_Flush();
+
+		list($U, $P) = $this->alunoComPlanejado('aluno_aa_alt', 200021, $this->Cursos['34_G']);
+		$UE = new UsuarioEliminada();
+		$UE->setUsuario($U);
+		$UE->setDisciplina(Disciplina::Por_Sigla('MC102', 'G', false));
+		$UE->setPeriodo($this->Anterior);
+		$UE->setParcial(false);
+		$UE->Save(true);
+
+		$RetComAA = $this->sugerirFrio($P, $U, array('ocultar_aa200' => false));
+		$porSigla = array();
+		foreach($RetComAA['sugestoes'] as $s)
+			$porSigla[$s['sigla']] = $s;
+		$this->assertTrue($porSigla['MC950']['aa200']);
+		$this->assertFalse($porSigla['MC951']['aa200']);
+
+		$RetSemAA = $this->sugerirFrio($P, $U, array('ocultar_aa200' => true));
+		$siglasSemAA = $this->siglas($RetSemAA);
+		$this->assertNotContains('MC950', $siglasSemAA);
+		$this->assertContains('MC951', $siglasSemAA);
+	}
+
+	public function testPlanejadoSimuladoAlinhaSugestaoComAdicaoEMontarDadosPreservaQuinzenal() {
+		$this->seedBase();
+
+		// Disciplina quinzenal para testar Montar_Dados_Disciplina
+		$F129 = $this->disciplina('F 129', 'Fisica Experimental I', 2, $this->Institutos['IC'], true);
+		$this->oferecimento($F129, 'A', array($this->dimensao('IC07', 4, 16, 3)));
+		Base::_EM_Flush();
+
+		list($U, $P) = $this->alunoComPlanejado('aluno_simulado', 200022, $this->Cursos['34_G']);
+		$P->setSimulado(true);
+		$P->Save(true);
+
+		// Modo simulado sugere MC886 (cujo pre-req MC999 nao foi cumprido)
+		$Ret = $this->sugerirFrio($P, $U);
+		$this->assertContains('MC886', $this->siglas($Ret));
+
+		// E Planejado::Adicionar_Oferecimento tambem aceita MC886 quando simulado = true
+		$PReload = Planejado::Load($P->getId());
+		$UReload = Usuario::Load($U->getId());
+		$Arvore = $PReload->Montar_Arvore($UReload);
+		$OfMC886 = Oferecimento::Por_Unique(Disciplina::Por_Sigla('MC886', 'G', false), 'A', Periodo::Load($this->Atual->getId()));
+		$Add = $PReload->Adicionar_Oferecimento($OfMC886, $Arvore, false);
+		$this->assertTrue($Add['ok']);
+
+		// Montar_Dados_Disciplina inclui flag quinzenal
+		$DadosF = $PReload->Montar_Dados_Disciplina($UReload, Disciplina::Por_Sigla('F 129', 'G', false));
+		$idF = Disciplina::Por_Sigla('F 129', 'G', false)->getId();
+		$this->assertTrue($DadosF['Oferecimentos'][$idF]['Disciplina']['quinzenal']);
 	}
 }

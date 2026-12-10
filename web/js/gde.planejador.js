@@ -417,10 +417,10 @@ var PlanejadorAdicionarExtra = function(event, e) {
 var PlanejadorRemoverExtra = function(event) {
 	calendario.fullCalendar('removeEvents', event.id);
 };
-var PlanejadorAdicionarEletiva = function(id, after) {
+var PlanejadorAdicionarEletiva = function(id, after, onError) {
 	if(id == undefined)
 		return;
-	esconde = $.guaycuru.aguarde();
+	var esconde = $.guaycuru.aguarde();
 	$("#sigla_eletiva").val("");
 	$.post(CONFIG_URL + 'ajax/planejador.php', {id: id_planejado, a: 'c', c: c, d: id}, function(data) {
 		if(data == false) {
@@ -433,6 +433,10 @@ var PlanejadorAdicionarEletiva = function(id, after) {
 		if(after)
 			after();
 		esconde();
+	}).fail(function() {
+		esconde();
+		if(onError)
+			onError();
 	});
 };
 var SugestorEscapeHtml = function(str) {
@@ -546,7 +550,10 @@ var SugestorAdicionarTurma = function(disc, turma, $btn) {
 	if($("#li_oferecimento_" + turma.id).length > 0) {
 		concluir();
 	} else {
-		PlanejadorAdicionarEletiva(disc.id, concluir);
+		PlanejadorAdicionarEletiva(disc.id, concluir, function() {
+			$btn.prop('disabled', false).text('+ Adicionar');
+			$.guaycuru.confirmacao('Erro ao carregar a disciplina. Por favor, tente novamente.');
+		});
 	}
 };
 var SugestorRenderizarCard = function(disc) {
@@ -643,8 +650,9 @@ var PlanejadorBuscarSugestoes = function(anexar) {
 	if(!anexar) {
 		sugestor_offset = 0;
 		$("#sugestor_resultados").html('<div class="sugestor_vazio"><img src="' + CONFIG_URL + 'web/images/loading.gif" alt="..." /> Buscando eletivas compat&iacute;veis com sua grade e seu campus...</div>');
-		$("#sugestor_rodape").hide();
+		$("#sugestor_rodape").hide().find(".sugestor_erro_paginacao").remove();
 	} else {
+		$("#sugestor_rodape .sugestor_erro_paginacao").remove();
 		$("#sugestor_carregar_mais").prop('disabled', true).text('Carregando...');
 	}
 
@@ -733,7 +741,14 @@ var PlanejadorBuscarSugestoes = function(anexar) {
 		if(seq !== sugestor_req_seq)
 			return;
 		$("#sugestor_carregar_mais").prop('disabled', false).text('Carregar mais eletivas');
-		$("#sugestor_resultados").html('<div class="sugestor_vazio">Erro ao buscar sugest&otilde;es. Por favor, tente novamente.</div>');
+		if(anexar) {
+			$("#sugestor_rodape .sugestor_erro_paginacao").remove();
+			$("#sugestor_rodape").prepend('<div class="sugestor_erro_paginacao sugestor_vazio" style="margin-bottom: 6px;">Erro ao carregar mais sugest&otilde;es. Tente novamente.</div>').show();
+		} else {
+			sugestor_offset = 0;
+			$("#sugestor_rodape").hide();
+			$("#sugestor_resultados").html('<div class="sugestor_vazio">Erro ao buscar sugest&otilde;es. Por favor, tente novamente.</div>');
+		}
 	});
 };
 var PlanejadorBindMostrarInfo = function(elemento, Oferecimento) {
@@ -926,7 +941,10 @@ $(document).ready(function() {
 			$("#sugerir_eletivas_horario").click(function(e) {
 				e.preventDefault();
 				$(document).click();
-				PlanejadorAbrirSugestor({dia: parseInt(d, 10), hora_inicio: hr1, hora_fim: hr2});
+				var hr2Sug = (endDate && startDate && endDate.getTime() > startDate.getTime())
+					? new Date(endDate.getTime() - 1).getHours()
+					: hr1;
+				PlanejadorAbrirSugestor({dia: parseInt(d, 10), hora_inicio: hr1, hora_fim: hr2Sug});
 				$('html, body').animate({scrollTop: $("#planejador_sugestor").offset().top - 20}, 250);
 				e.stopPropagation();
 				return false;

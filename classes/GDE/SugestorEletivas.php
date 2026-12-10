@@ -74,19 +74,23 @@ class SugestorEletivas {
 		if(($inicio === null) || ($fim === null))
 			return array();
 
-		list($hi, $mi) = explode(':', $inicio);
-		list($hf, $mf) = explode(':', $fim);
-		$ini_min = (intval($hi) * 60) + intval($mi);
-		$fim_min = (intval($hf) * 60) + intval($mf);
+		$ini_parts = explode(':', $inicio);
+		$fim_parts = explode(':', $fim);
+		$ini_seg = (intval($ini_parts[0]) * 3600)
+			+ (intval(isset($ini_parts[1]) ? $ini_parts[1] : 0) * 60)
+			+ intval(isset($ini_parts[2]) ? $ini_parts[2] : 0);
+		$fim_seg = (intval($fim_parts[0]) * 3600)
+			+ (intval(isset($fim_parts[1]) ? $fim_parts[1] : 0) * 60)
+			+ intval(isset($fim_parts[2]) ? $fim_parts[2] : 0);
 
-		if($fim_min <= $ini_min)
+		if($fim_seg <= $ini_seg)
 			return array();
 
 		$slots = array();
-		$hora_ini = max(0, intval(floor($ini_min / 60)));
-		$hora_fim = min(23, intval(ceil($fim_min / 60)) - 1);
+		$hora_ini = max(0, intval(floor($ini_seg / 3600)));
+		$hora_fim = min(23, intval(ceil($fim_seg / 3600)) - 1);
 		for($h = $hora_ini; $h <= $hora_fim; $h++) {
-			if(($ini_min < (($h + 1) * 60)) && ($fim_min > ($h * 60)))
+			if(($ini_seg < (($h + 1) * 3600)) && ($fim_seg > ($h * 3600)))
 				$slots[] = array($dia_dimensao, $h);
 		}
 		return $slots;
@@ -106,9 +110,14 @@ class SugestorEletivas {
 
 		foreach($Planejado->getOferecimentos() as $Of) {
 			$quinzenal = ($Of->getDisciplina(false) !== null) && ($Of->getDisciplina()->getQuinzenal(false) === true);
+			$vistos_of = array();
 			foreach($Of->getDimensoes() as $Dim) {
 				$d = intval($Dim->getDia(false));
 				$h = intval($Dim->getHorario(false));
+				// Multiplas salas na mesma turma e horario contam apenas uma vez
+				if(isset($vistos_of[$d][$h]))
+					continue;
+				$vistos_of[$d][$h] = true;
 				if(!isset($ocupados[$d][$h]))
 					$ocupados[$d][$h] = array('bloqueado' => false, 'quinzenais' => 0);
 				if($quinzenal)
@@ -460,14 +469,6 @@ class SugestorEletivas {
 		$offset = isset($filtros['offset']) ? max(0, intval($filtros['offset'])) : 0;
 		$limite = isset($filtros['limite']) ? max(1, min(self::LIMITE_MAXIMO, intval($filtros['limite']))) : self::LIMITE_PADRAO;
 
-		// Se o usuario pedir explicitamente um instituto de OUTRO campus, bloqueia
-		if($instituto_id > 0) {
-			$InstFiltro = Instituto::Load($instituto_id);
-			if(($InstFiltro->getId() != null) && (Campus::Do_Instituto($InstFiltro) !== null) && (Campus::Do_Instituto($InstFiltro) !== $campus)) {
-				$instituto_id = -1; // Forca retorno vazio com seguranca
-			}
-		}
-
 		// Mapa de horarios ocupados e exclusoes do aluno
 		$ocupados = self::Mapa_Horarios_Ocupados($Planejado);
 
@@ -495,31 +496,8 @@ class SugestorEletivas {
 		$tem_eletivas_curriculo = (count($eletivas_faltantes) > 0);
 		$resumo_eletivas = self::Resumo_Eletivas_Faltantes($Arvore);
 
-		// Lista institutos do campus do aluno que possuem oferecimentos no periodo
+		// Lista institutos com oferecimentos compativeis com o campus do aluno no periodo
 		$institutos_campus = self::Listar_Institutos_Campus_Periodo($campus, $periodo_id);
-
-		if($instituto_id === -1) {
-			return array(
-				'ok' => true,
-				'periodo' => $periodo_id,
-				'periodo_nome' => $periodo_nome,
-				'periodo_sem_oferecimentos' => false,
-				'campus' => $campus,
-				'campus_nome' => Campus::Nome($campus),
-				'tem_eletivas_curriculo' => $tem_eletivas_curriculo,
-				'eletivas_faltantes' => $resumo_eletivas,
-				'institutos' => $institutos_campus,
-				'total_disciplinas' => 0,
-				'total_turmas' => 0,
-				'offset' => $offset,
-				'limite' => $limite,
-				'tem_mais' => false,
-				'sugestoes' => array(),
-			);
-		}
-
-		// Verifica se o periodo planejado ja possui oferecimentos abertos sincronizados
-		$sem_filtros_restritivos = ($instituto_id === 0) && ($creditos_filtro === '') && ($busca === '');
 
 		// Query 1: busca em lote dos oferecimentos abertos do periodo + disciplina + instituto + dimensoes + sala
 		$join_dim = ($incluir_sem_horario) ? 'LEFT JOIN O.dimensoes D' : 'INNER JOIN O.dimensoes D';
@@ -563,10 +541,10 @@ class SugestorEletivas {
 		$Oferecimentos = Base::_EM()->createQuery($dql)->setParameters($params)->getResult();
 
 		$periodo_sem_oferecimentos = false;
-		if((count($Oferecimentos) === 0) && ($sem_filtros_restritivos)) {
+		if(count($Oferecimentos) === 0) {
 			$qtd_periodo = intval(Base::_EM()->createQuery(
-				'SELECT COUNT(O.id_oferecimento) FROM GDE\\Oferecimento O WHERE O.periodo = :periodo AND O.fechado = FALSE'
-			)->setParameter('periodo', $periodo_id)->getSingleScalarResult());
+				'SELECT COUNT(O.id_oferecimento) FROM GDE\\Oferecimento O INNER JOIN O.disciplina DI WHERE O.periodo = :periodo AND O.fechado = FALSE AND DI.nivel IN (:niveis)'
+			)->setParameters(array('periodo' => $periodo_id, 'niveis' => Disciplina::$NIVEIS_GRAD))->getSingleScalarResult());
 			$periodo_sem_oferecimentos = ($qtd_periodo === 0);
 		}
 
@@ -624,12 +602,12 @@ class SugestorEletivas {
 			}
 		}
 
-		// Para oferecimentos cujo campus permaneceu indeterminado (ex.: disciplina
+		// Para oferecimentos sem evidencia de sala/reserva/disciplina (ex.: disciplina
 		// nova sincronizada via DAC sem id_instituto, sem reservas e com prefixo
 		// novo), tenta inferir dinamicamente pelo curriculo dos cursos no banco
 		$disc_indeterminadas = array();
 		foreach($candidatos as $Of) {
-			if((Campus::Do_Oferecimento($Of) === null) && (count(Campus::Campi_Das_Reservas($Of)) === 0)) {
+			if((count(Campus::Campi_Das_Salas($Of)) === 0) && (Campus::Do_Oferecimento($Of) === null) && (count(Campus::Campi_Das_Reservas($Of)) === 0)) {
 				$disc_indeterminadas[$Of->getDisciplina()->getId()] = true;
 			}
 		}
@@ -642,14 +620,11 @@ class SugestorEletivas {
 		foreach($candidatos as $Of) {
 			$Disc = $Of->getDisciplina();
 			$id_disc = $Disc->getId();
-			$eh_fechada = ($classificacoes[$id_disc]['categoria'] === 'fechada');
 
 			$compativel_campus = Campus::Oferecimento_Do_Campus($Of, $campus, false);
-			if((!$compativel_campus) && (Campus::Do_Oferecimento($Of) === null) && (count(Campus::Campi_Das_Reservas($Of)) === 0)) {
+			if((!$compativel_campus) && (count(Campus::Campi_Das_Salas($Of)) === 0) && (Campus::Do_Oferecimento($Of) === null) && (count(Campus::Campi_Das_Reservas($Of)) === 0)) {
 				if(isset($campus_dinamico_disc[$id_disc]))
 					$compativel_campus = ($campus_dinamico_disc[$id_disc] === $campus);
-				elseif($eh_fechada)
-					$compativel_campus = true;
 			}
 			if(!$compativel_campus)
 				continue;
@@ -866,6 +841,7 @@ class SugestorEletivas {
 	 */
 	private static function Inferir_Campus_Dinamico_Disciplinas(array $disc_ids) {
 		$campi_por_disc = array();
+		$indefinidas = array();
 
 		foreach(array_chunk($disc_ids, 500) as $lote) {
 			$rows = Base::_EM()->createQuery(
@@ -882,13 +858,18 @@ class SugestorEletivas {
 				$CursoTmp->setNivel($row['nivel']);
 				$CursoTmp->setNome($row['nome']);
 				$c = Campus::Do_Curso($CursoTmp, false);
-				if($c !== null)
+				if($c === null)
+					// Qualquer curso nao mapeado que referencie a disciplina torna a inferencia inconclusiva
+					$indefinidas[$id] = true;
+				else
 					$campi_por_disc[$id][$c] = true;
 			}
 		}
 
 		$resultado = array();
 		foreach($campi_por_disc as $id => $campi) {
+			if(isset($indefinidas[$id]))
+				continue;
 			if(count($campi) === 1) {
 				$lista = array_keys($campi);
 				$resultado[$id] = $lista[0];
@@ -898,36 +879,60 @@ class SugestorEletivas {
 	}
 
 	/**
-	 * Lista institutos do campus que possuem oferecimentos abertos de graduacao
-	 * no periodo informado (para popular o filtro de instituto sem vazar
-	 * institutos de outros campi).
+	 * Lista institutos que possuem pelo menos um oferecimento aberto de graduacao
+	 * compativel com o campus do aluno no periodo (baseado no campus da turma,
+	 * permitindo institutos como CEL que oferecem turmas em mais de um campus).
 	 *
 	 * @param string $campus
 	 * @param int $periodo_id
 	 * @return array
 	 */
 	private static function Listar_Institutos_Campus_Periodo($campus, $periodo_id) {
-		$dql = 'SELECT DISTINCT I FROM GDE\\Instituto I '
-			.'WHERE EXISTS ('
-			.'SELECT O.id_oferecimento FROM GDE\\Oferecimento O '
+		$dql = 'SELECT O, DI, I, D, S FROM GDE\\Oferecimento O '
 			.'INNER JOIN O.disciplina DI '
-			.'WHERE DI.instituto = I AND O.periodo = :periodo AND O.fechado = FALSE AND DI.nivel IN (:niveis)'
-			.') ORDER BY I.sigla ASC';
-		$Institutos = Base::_EM()->createQuery($dql)->setParameters(array(
+			.'INNER JOIN DI.instituto I '
+			.'LEFT JOIN O.dimensoes D '
+			.'LEFT JOIN D.sala S '
+			.'WHERE O.periodo = :periodo AND O.fechado = FALSE AND DI.nivel IN (:niveis)';
+		$Oferecimentos = Base::_EM()->createQuery($dql)->setParameters(array(
 			'periodo' => $periodo_id,
 			'niveis' => Disciplina::$NIVEIS_GRAD,
 		))->getResult();
 
-		$saida = array();
-		foreach($Institutos as $Inst) {
-			if(Campus::Do_Instituto($Inst) !== $campus)
-				continue;
-			$saida[] = array(
-				'id' => $Inst->getId(),
-				'sigla' => $Inst->getSigla(false),
-				'nome' => $Inst->getNome(false),
-			);
+		$ids_sem_sala_campus = array();
+		foreach($Oferecimentos as $Of) {
+			if(count(Campus::Campi_Das_Salas($Of)) === 0)
+				$ids_sem_sala_campus[] = $Of->getId();
 		}
+		if(count($ids_sem_sala_campus) > 0) {
+			foreach(array_chunk($ids_sem_sala_campus, 500) as $lote) {
+				Base::_EM()->createQuery(
+					'SELECT O, R, RC FROM GDE\\Oferecimento O LEFT JOIN O.reservas R LEFT JOIN R.curso RC WHERE O.id_oferecimento IN (:ids)'
+				)->setParameter('ids', $lote)->getResult();
+			}
+		}
+
+		$institutos = array();
+		foreach($Oferecimentos as $Of) {
+			$Inst = $Of->getDisciplina()->getInstituto(false);
+			if($Inst === null)
+				continue;
+			$id_inst = $Inst->getId();
+			if(isset($institutos[$id_inst]))
+				continue;
+			if(Campus::Oferecimento_Do_Campus($Of, $campus, false)) {
+				$institutos[$id_inst] = array(
+					'id' => $id_inst,
+					'sigla' => $Inst->getSigla(false),
+					'nome' => $Inst->getNome(false),
+				);
+			}
+		}
+
+		$saida = array_values($institutos);
+		usort($saida, function($a, $b) {
+			return strcmp((string)$a['sigla'], (string)$b['sigla']);
+		});
 		return $saida;
 	}
 
