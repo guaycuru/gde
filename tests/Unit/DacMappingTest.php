@@ -88,10 +88,32 @@ class DacMappingTest extends TestCase {
 				\DAC\DisciplinaPreRequisitos::class => array('ano_inicio', 'lista_siglas'),
 				\DAC\OferecimentoAluno::class => array('periodo', 'tipo_periodo', 'ano'),
 				\DAC\OferecimentoDocente::class => array('ano', 'periodo', 'tipo_periodo', 'sigla_disciplina', 'turma', 'matricula'),
-				\DAC\OferecimentoReserva::class => array('numero_curso', 'nivel_curso'),
+				\DAC\OferecimentoReserva::class => array('numero_curso', 'nivel_curso', 'sigla_modalidade', 'catalogo_reserva'),
 			),
 			$nullables,
 			'mudou algum identificador da DAC - confira se a coluna nova pode ser NULL na view'
+		);
+	}
+
+	/**
+	 * Sem a sigla na chave, um aluno em MC102 A e F 128 A tinha a mesma
+	 * identidade nas duas linhas da view, e o identity map devolvia o objeto
+	 * da primeira (com a sigla e o oferecimento errados) para a segunda.
+	 */
+	public function testChaveDeTurmaDosMatriculados() {
+		$this->assertSame('MC102|G|A  ', \DAC\MatriculadoDisciplinaTurma::Chave('MC102', 'G', 'A  '));
+		$this->assertNotSame(
+			\DAC\MatriculadoDisciplinaTurma::Chave('MC10', '2G', 'A'),
+			\DAC\MatriculadoDisciplinaTurma::Chave('MC102', 'G', 'A')
+		);
+	}
+
+	public function testIdentificadorDosMatriculadosIncluiADisciplina() {
+		$meta = $this->metadata(\DAC\MatriculadoDisciplinaTurma::class);
+
+		$this->assertEqualsCanonicalizing(
+			array('ano', 'periodo', 'ra_aluno', 'sigla_disciplina', 'nivel_disciplina', 'turma', 'codigo_curso', 'nivel_curso'),
+			$meta->getIdentifierFieldNames()
 		);
 	}
 }

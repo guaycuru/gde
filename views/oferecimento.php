@@ -18,7 +18,7 @@ if($Oferecimento->getID() == null)
 
 $Horario = $Oferecimento->Monta_Horario();
 
-$oferecimento_pagina = $Oferecimento->getPagina();
+$oferecimento_pagina = $Oferecimento->getPagina(true);
 $html_oferecimento_pagina = '';
 
 if($oferecimento_pagina == null) {
@@ -55,11 +55,18 @@ if($oferecimento_pagina == null) {
 			Lista_Alunos();
 		};
 
+		var lista_alunos_timer = null;
+		var lista_alunos_xhr = null;
 		var Lista_Alunos = function() {
+			clearTimeout(lista_alunos_timer);
+			if(lista_alunos_xhr) // So a ultima busca interessa
+				lista_alunos_xhr.abort();
 			$("#lista_alunos").Carregando();
 			var filtro = (!$("#filtro_nome").hasClass('padrao'));
 			var amigos = ($("#apenas_amigos").is(':checked') > 0)?'t':'f';
-			$("#lista_alunos").load("<?= CONFIG_URL; ?>ajax/busca.php", {t: 'alunos', nome: ((filtro) ? $("#filtro_nome").val() : ''), amigos: amigos, id_oferecimento: '<?= $Oferecimento->getID(); ?>', tpres: tipo, p: paginacao, buscar: ''});
+			lista_alunos_xhr = $.post("<?= CONFIG_URL; ?>ajax/busca.php", {t: 'alunos', nome: ((filtro) ? $("#filtro_nome").val() : ''), amigos: amigos, id_oferecimento: '<?= $Oferecimento->getID(); ?>', tpres: tipo, p: paginacao, buscar: ''}, function(html) {
+				$("#lista_alunos").html(html);
+			}, 'html');
 		};
 
 		$(document).ready(function() {
@@ -79,7 +86,8 @@ if($oferecimento_pagina == null) {
 			$("#filtro_nome").Valor_Padrao('Filtrar por nome...', 'padrao');
 			$("#filtro_nome").bind('keyup', function() {
 				paginacao = 1;
-				Lista_Alunos();
+				clearTimeout(lista_alunos_timer);
+				lista_alunos_timer = setTimeout(Lista_Alunos, 300);
 			});
 			$("a.link_pagina").live('click', function() {
 				var pg = $(this).attr('href').split('$')[1];

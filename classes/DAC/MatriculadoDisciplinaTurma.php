@@ -63,6 +63,11 @@ class MatriculadoDisciplinaTurma extends Base {
 	/**
 	 * @var string
 	 *
+	 * Faz parte da chave: sem ela, um aluno em duas disciplinas com a mesma
+	 * turma (ex.: MC102 A e F 128 A) virava um objeto so no identity map, e a
+	 * segunda linha devolvia a sigla e o oferecimento da primeira.
+	 *
+	 * @ORM\Id
 	 * @ORM\Column(name="CDISC", type="string", length=5, nullable=false, options={"fixed"=true})
 	 */
 	private $sigla_disciplina = '';
@@ -136,6 +141,41 @@ class MatriculadoDisciplinaTurma extends Base {
 	private $_dado_gde;
 
 	private static $_cache_alunos = array();
+
+	/**
+	 * Chave
+	 *
+	 * @param string $sigla
+	 * @param string $nivel
+	 * @param string $turma
+	 * @return string Chave de turma usada por Por_Turma
+	 */
+	public static function Chave($sigla, $nivel, $turma) {
+		return $sigla.'|'.$nivel.'|'.$turma;
+	}
+
+	/**
+	 * Por_Turma
+	 *
+	 * Todos os matriculados de um periodo numa consulta so, agrupados por
+	 * turma. A view nao tem indice: consultar uma turma custa quase o mesmo
+	 * que ler o periodo inteiro (medido em 2026-12: ~1,5s por turma contra
+	 * ~2min para as 114 mil linhas de 2026/2), entao uma consulta por turma
+	 * levava mais de 2h. A chave vem das colunas escalares de cada linha.
+	 *
+	 * @param int $ano
+	 * @param int $periodo Periodo da DAC (1, 2, 5)
+	 * @return array [Chave() => MatriculadoDisciplinaTurma[]]; turma sem matriculados nao aparece
+	 */
+	public static function Por_Turma($ano, $periodo) {
+		$q = self::_EM()->createQuery('SELECT m, m.sigla_disciplina AS s, m.nivel_disciplina AS n, m.turma AS t FROM '.self::class.' m WHERE m.ano = ?1 AND m.periodo = ?2')
+			->setParameter(1, $ano)
+			->setParameter(2, $periodo);
+		$grupos = array();
+		foreach($q->toIterable() as $linha)
+			$grupos[self::Chave($linha['s'], $linha['n'], $linha['t'])][] = $linha[0];
+		return $grupos;
+	}
 
 	/**
 	 * @param bool $load

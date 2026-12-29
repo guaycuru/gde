@@ -5,6 +5,7 @@ namespace GDE;
 use Doctrine\Common\Collections\ArrayCollection;
 use Doctrine\Common\Collections\Criteria;
 use Doctrine\ORM\Mapping as ORM;
+use Doctrine\ORM\PersistentCollection;
 use Doctrine\ORM\Query\ResultSetMappingBuilder;
 
 /**
@@ -33,7 +34,7 @@ class Usuario extends Base {
 	/**
 	 * @var ArrayCollection|UsuarioAmigo[]
 	 *
-	 * @ORM\OneToMany(targetEntity="UsuarioAmigo", mappedBy="usuario")
+	 * @ORM\OneToMany(targetEntity="UsuarioAmigo", mappedBy="usuario", cascade={"remove"})
 	 */
 	protected $amigos;
 
@@ -412,6 +413,21 @@ class Usuario extends Base {
 	const ERRO_LOGIN_SENHA_INCORRETA = 2; // Usuario ou senha incorretos
 	const ERRO_LOGIN_USUARIO_INATIVO = 3; // Usuario inativo
 	const ERRO_LOGIN_TOKEN_INVALIDO = 4; // Token invalido
+	const ERRO_LOGIN_BLOQUEADO = 5; // Muitas tentativas com a senha errada
+
+	// Limites de senhas erradas: por conta e IP, e por conta de qualquer lugar.
+	// Nao ha limite so por IP porque a Unicamp inteira pode sair pelo mesmo
+	const LOGIN_MAX_FALHAS_IP = 10;
+	const LOGIN_MAX_FALHAS = 50;
+	const LOGIN_JANELA = 900;
+
+	// Vale para senhas novas; as antigas continuam funcionando
+	const SENHA_TAM_MIN = 8;
+
+	// Hash de uma senha qualquer, para o login inexistente demorar o mesmo que o existente
+	const HASH_INEXISTENTE = '$2y$12$EuVIbZK/QVCR7UT87J1TRef9BKLUzbrcvLAdUj/tYrCFCY9CpEK0W';
+
+	const FOTO_TAM_MAX = 5242880;
 
 	// Fotos
 	const PASTA_FOTOS = '/../../web/fts/';
@@ -483,6 +499,19 @@ class Usuario extends Base {
 		if($Usuario === null)
 			return null;
 		return $Usuario;
+	}
+
+	/**
+	 * Login_Valido
+	 *
+	 * O login aparece em links pelo site todo, entao so aceita caracteres
+	 * inofensivos em HTML e em URL. O tamanho e checado no cadastro.
+	 *
+	 * @param mixed $login O login, ja em minusculas
+	 * @return bool
+	 */
+	public static function Login_Valido($login) {
+		return ((is_string($login)) && (preg_match('/^[a-z0-9_.-]+$/D', $login) === 1));
 	}
 
 	/**
@@ -661,6 +690,21 @@ class Usuario extends Base {
 	}
 
 	/**
+	 * Traz as eliminadas com as disciplinas e os periodos numa consulta so. Quem
+	 * usa pergunta por varias disciplinas, e sem isto seria uma consulta para cada.
+	 *
+	 * @return void
+	 */
+	private function Carregar_Eliminadas() {
+		$Eliminadas = parent::getEliminadas();
+		if((!($Eliminadas instanceof PersistentCollection)) || ($Eliminadas->isInitialized()) || ($Eliminadas->isDirty()))
+			return;
+		self::_EM()->createQuery('SELECT U, E, D, P FROM GDE\\Usuario U LEFT JOIN U.eliminadas E LEFT JOIN E.disciplina D LEFT JOIN E.periodo P WHERE U.id_usuario = ?1')
+			->setParameter(1, $this->getID())
+			->getResult();
+	}
+
+	/**
 	 * getEliminadas
 	 *
 	 * Retorna a lista de UsuarioEliminada deste Usuario filtradas por nivel
@@ -671,6 +715,7 @@ class Usuario extends Base {
 	 * @return mixed
 	 */
 	public function getEliminadas($niveis = null, ?Periodo $Ate = null) {
+		$this->Carregar_Eliminadas();
 		if($niveis == null)
 			$niveis = array();
 		if((count($niveis) == 0) && ($Ate === null))
@@ -696,7 +741,7 @@ class Usuario extends Base {
 	 * @param bool $codificar (Opcional) Se for true, a senha sera codificada
 	 * @return string A nova senha
 	 */
-	public function setSenha($senha, $codificar = true) {
+	public function setSenha(#[\SensitiveParameter] $senha, $codificar = true) {
 		if($codificar)
 			$senha = self::Codificar_Senha($senha);
 		return parent::setSenha($senha);
@@ -708,7 +753,7 @@ class Usuario extends Base {
 	 * @param string $senha A senha a ser codificada
 	 * @return string A senha codificada
 	 */
-	public static function Codificar_Senha($senha) {
+	public static function Codificar_Senha(#[\SensitiveParameter] $senha) {
 		if($senha == null)
 			return null;
 		return password_hash($senha, PASSWORD_DEFAULT);
@@ -723,7 +768,7 @@ class Usuario extends Base {
 	 * @param string $hash O hash para ser comparado
 	 * @return boolean Se a senha esta correta
 	 */
-	public static function Verificar_Senha_Antiga($senha, $hash) {
+	public static function Verificar_Senha_Antiga(#[\SensitiveParameter] $senha, #[\SensitiveParameter] $hash) {
 		return (sha1($senha.CONFIG_SALT_SENHA_ANTIGA) == $hash);
 	}
 
@@ -737,7 +782,7 @@ class Usuario extends Base {
 	 * @return boolean True caso a senha esteja correta, false caso contrario
 	 *
 	 */
-	public function Verificar_Senha($senha, $codificada = true) {
+	public function Verificar_Senha(#[\SensitiveParameter] $senha, $codificada = true) {
 		$hash = $this->getSenha(false);
 		if(($hash === null) || ($hash === ''))
 			// Usuario sem senha local definida (ex.: conta que so entra pela DAC)
@@ -754,6 +799,75 @@ class Usuario extends Base {
 				return false; // Senha nova incorreta
 		}
 		return true; // Tudo certo
+	}
+
+	/**
+	 * Chaves_Tentativas
+	 *
+	 * @param string|int $conta O id, ou o login digitado se ele nao existir
+	 * @return array Chave => maximo de falhas
+	 */
+	private static function Chaves_Tentativas($conta) {
+		// O ingress sobrescreve o X-Real-IP; sem ele o REMOTE_ADDR e o do cliente
+		$ip = $_SERVER['HTTP_X_REAL_IP'] ?? $_SERVER['REMOTE_ADDR'] ?? '';
+		return array(
+			'ip_'.$conta.'_'.$ip => self::LOGIN_MAX_FALHAS_IP,
+			'conta_'.$conta => self::LOGIN_MAX_FALHAS
+		);
+	}
+
+	/**
+	 * Senha_Bloqueada
+	 *
+	 * @return bool Se esta conta passou do limite de senhas erradas. O login pela DAC continua valendo
+	 */
+	public function Senha_Bloqueada() {
+		return self::Conta_Bloqueada($this->getID());
+	}
+
+	private static function Conta_Bloqueada($conta) {
+		foreach(self::Chaves_Tentativas($conta) as $chave => $maximo)
+			if(Tentativas::Bloqueado($chave, $maximo))
+				return true;
+		return false;
+	}
+
+	private static function Contar_Falha($conta) {
+		foreach(self::Chaves_Tentativas($conta) as $chave => $maximo)
+			Tentativas::Falhou($chave, self::LOGIN_JANELA);
+	}
+
+	/**
+	 * Conferir_Senha
+	 *
+	 * Verifica a senha digitada, contando as falhas para o bloqueio
+	 *
+	 * @param string $senha
+	 * @return bool
+	 */
+	public function Conferir_Senha(#[\SensitiveParameter] $senha) {
+		if((is_string($senha)) && ($this->Verificar_Senha($senha, false) === true)) {
+			foreach(self::Chaves_Tentativas($this->getID()) as $chave => $maximo)
+				Tentativas::Limpar($chave);
+			return true;
+		}
+		self::Contar_Falha($this->getID());
+		return false;
+	}
+
+	/**
+	 * Erro_Senha_Nova
+	 *
+	 * @param mixed $senha
+	 * @param mixed $conferencia
+	 * @return string|false A mensagem de erro, ou false se a senha pode ser usada
+	 */
+	public static function Erro_Senha_Nova(#[\SensitiveParameter] $senha, #[\SensitiveParameter] $conferencia) {
+		if((!is_string($senha)) || ($senha !== $conferencia))
+			return 'As senhas n&atilde;o conferem!';
+		if(mb_strlen($senha) < self::SENHA_TAM_MIN)
+			return 'A senha precisa ter no m&iacute;nimo '.self::SENHA_TAM_MIN.' caracteres.';
+		return false;
 	}
 
 	/**
@@ -801,13 +915,24 @@ class Usuario extends Base {
 	 * @return Usuario
 	 * @throws \Doctrine\ORM\Query\QueryException
 	 */
-	public static function Verificar_Login($login, $senha, $lembrar = false, &$erro = false) {
+	public static function Verificar_Login($login, #[\SensitiveParameter] $senha, $lembrar = false, &$erro = false) {
 		$Usuario = self::Por_Unique($login, null);
 		if($Usuario === null) {
+			// Demora e bloqueia igual a um login que existe, para nao revelar quem tem conta
+			$conta = 'login_'.mb_strtolower($login);
+			$bloqueada = self::Conta_Bloqueada($conta);
+			if($bloqueada === false) {
+				password_verify($senha, self::HASH_INEXISTENTE);
+				self::Contar_Falha($conta);
+			}
 			$Usuario = self::Logout();
 			if($erro !== false)
-				$erro = self::ERRO_LOGIN_NAO_ENCONTRADO;
-		} elseif($Usuario->Verificar_Senha($senha, false) === false) { // Senha incorreta
+				$erro = ($bloqueada) ? self::ERRO_LOGIN_BLOQUEADO : self::ERRO_LOGIN_NAO_ENCONTRADO;
+		} elseif($Usuario->Senha_Bloqueada()) {
+			$Usuario = self::Logout();
+			if($erro !== false)
+				$erro = self::ERRO_LOGIN_BLOQUEADO;
+		} elseif($Usuario->Conferir_Senha($senha) === false) { // Senha incorreta
 			$Usuario = self::Logout();
 			if($erro !== false)
 				$erro = self::ERRO_LOGIN_SENHA_INCORRETA;
@@ -870,6 +995,13 @@ class Usuario extends Base {
 				if($erro !== false)
 					$erro = self::ERRO_LOGIN_NAO_ENCONTRADO;
 				return false;
+			}
+
+			// Quem desativou a conta volta entrando pela DAC, que ja prova a identidade.
+			// Sem isto o Ping() deslogava na pagina seguinte, sem mensagem nenhuma
+			if($Usuario->getAtivo(false) === false) {
+				$Usuario->setAtivo(true);
+				$Usuario->Save(true);
 			}
 
 			// Salva o cookie do login
@@ -954,11 +1086,8 @@ class Usuario extends Base {
 		if($this->Amigo($Usuario) !== false)
 			return $Usuario;
 		else {
-			$em_comum = 0;
-			$this->Amigos_Em_Comum($Usuario, false, $em_comum);
-			if($em_comum == 0)
-				return false;
-			return $this->Amigos_Em_Comum($Usuario, false)->first()->getAmigo();
+			$Em_Comum = $this->Amigos_Em_Comum($Usuario, false);
+			return ($Em_Comum->isEmpty()) ? false : $Em_Comum->first()->getAmigo();
 		}
 	}
 
@@ -1023,10 +1152,10 @@ class Usuario extends Base {
 	public function Amigos_Recomendacoes($minimo = 2, $limite = null, $start = null) {
 		// ToDo: Pegar nome da tabela das annotations
 		//$res = self::$db->SelectLimit("SELECT U1.amigo FROM ".self::$tabela_r_amigos." AS U1 JOIN ".self::$tabela_r_amigos." AS U2 ON (U2.amigo = U1.".self::$chave.") WHERE U2.".self::$chave." = '".$this->getID()."' AND U1.amigo != '".$this->getID()."' AND U1.ativo = 't' AND U2.ativo = 't' AND U1.amigo NOT IN (SELECT amigo FROM ".self::$tabela_r_amigos." WHERE ".self::$chave." = '".$this->getID()."') AND U1.amigo NOT IN (SELECT id_usuario FROM ".self::$tabela_r_amigos." WHERE amigo = '".$this->getID()."') GROUP BY U1.amigo HAVING COUNT(U1.amigo) >= ".$minimo." ORDER BY COUNT(U1.amigo) DESC, RAND()", $limite, $start);
-		$sql = 'SELECT U.* FROM `gde_usuarios_amigos` AS U1 '.
+		$sql = 'SELECT U1.`id_amigo` FROM `gde_usuarios_amigos` AS U1 '.
 			'JOIN `gde_usuarios_amigos` AS U2 ON (U2.`id_amigo` = U1.`id_usuario`) '.
 			'JOIN `gde_usuarios` AS U ON (U.`id_usuario` = U1.`id_amigo`) '.
-			'WHERE U2.`id_usuario` = :id_usuario AND U1.`id_amigo` != :id_usuario AND '.
+			'WHERE U2.`id_usuario` = :id_usuario AND U1.`id_amigo` != :id_usuario AND U.`ativo` = TRUE AND '.
 			'U1.`ativo` = TRUE AND U2.`ativo` = TRUE AND U1.`id_amigo` NOT IN '.
 				'(SELECT `id_amigo` FROM `gde_usuarios_amigos` WHERE `id_usuario` = :id_usuario) '.
 			'AND U1.`id_amigo` NOT IN '.
@@ -1040,12 +1169,18 @@ class Usuario extends Base {
 			$sql .= ' LIMIT '.intval($limite);
 
 
-		$rsm = new ResultSetMappingBuilder(self::_EM());
-		$rsm->addRootEntityFromClassMetadata(static::class, 'U');
-		$query = self::_EM()->createNativeQuery($sql, $rsm);
-		$query->setParameter('id_usuario', $this->getID());
-		$query->setParameter('minimo', $minimo);
-		return $query->getResult();
+		$ids = self::_EM()->getConnection()->fetchFirstColumn($sql, array('id_usuario' => $this->getID(), 'minimo' => $minimo));
+		if(count($ids) == 0)
+			return array();
+		// A configuracao vem junto porque o Doctrine buscaria uma a uma
+		$Por_ID = $Lista = array();
+		foreach(self::_EM()->createQuery('SELECT U, C FROM '.static::class.' U LEFT JOIN U.config C WHERE U.id_usuario IN (?1)')
+			->setParameter(1, $ids)
+			->getResult() as $Usuario)
+			$Por_ID[$Usuario->getID()] = $Usuario;
+		foreach($ids as $id)
+			$Lista[] = $Por_ID[$id];
+		return $Lista;
 	}
 
 	/**
@@ -1081,7 +1216,7 @@ class Usuario extends Base {
 		/*$criteria = Criteria::create()->where(Criteria::expr()->eq("ativo", false));
 		$criteria->andWhere(Criteria::expr()->eq("amigo", $this));
 		return $this->getAmigos()->matching($criteria);*/
-		$dql = 'SELECT A FROM GDE\\UsuarioAmigo A WHERE A.amigo = ?1 AND A.ativo = FALSE';
+		$dql = 'SELECT A, U, C FROM GDE\\UsuarioAmigo A JOIN A.usuario U LEFT JOIN U.config C WHERE A.amigo = ?1 AND A.ativo = FALSE AND U.ativo = TRUE';
 		return self::_EM()->createQuery($dql)
 			->setParameter(1, $this->getID())
 			->getResult();
@@ -1137,12 +1272,32 @@ class Usuario extends Base {
 	}
 
 	/**
+	 * Carregar_Amigos
+	 *
+	 * Traz as amizades com os usuarios e as configuracoes deles numa consulta so.
+	 * Depois disto, Amigo() e Amigos() trabalham em memoria: chamar antes de lacos
+	 * que perguntam se varias pessoas sao amigas.
+	 *
+	 * @return void
+	 */
+	public function Carregar_Amigos() {
+		$Amigos = $this->getAmigos();
+		if((!($Amigos instanceof PersistentCollection)) || ($Amigos->isInitialized()) || ($Amigos->isDirty()))
+			return;
+		self::_EM()->createQuery('SELECT U, UA, A, C FROM GDE\\Usuario U LEFT JOIN U.amigos UA LEFT JOIN UA.amigo A LEFT JOIN A.config C WHERE U.id_usuario = ?1')
+			->setParameter(1, $this->getID())
+			->getResult();
+	}
+
+	/**
 	 * @param bool $ordem_nome Ordernar por nome completo do amigo
-	 * @return ArrayCollection|UsuarioAmigo[] Amizades ja autorizadas
+	 * @return ArrayCollection|UsuarioAmigo[] Amizades ja autorizadas, sem quem desativou a conta
 	 */
 	public function Amigos($ordem_nome = false) { // Lista de amizades ja autorizadas
-		$criteria = Criteria::create()->where(Criteria::expr()->eq("ativo", true));
-		$Amigos = $this->getAmigos()->matching($criteria);
+		$this->Carregar_Amigos();
+		$Amigos = $this->getAmigos()->filter(function(UsuarioAmigo $UA) {
+			return (($UA->getAtivo(false) === true) && ($UA->getAmigo(true)->getAtivo(false) !== false));
+		});
 		if($ordem_nome === true)
 			return UsuarioAmigo::Ordenar_Por_Nome($Amigos);
 		return $Amigos;
@@ -1172,9 +1327,103 @@ class Usuario extends Base {
 			if($Usuario_Amigo->Save(false) === false)
 				return false;
 		}
-		if(($flush) && (self::_EM()->flush() === false))
-			return false;
+		if($flush) {
+			// Dois pedidos simultaneos (clique duplo) passam os dois pela checagem
+			// acima e o segundo bate na chave unica id_usuario_amigo: e o mesmo
+			// caso de "ja tem um pedido", entao responde igual.
+			try {
+				if(self::_EM()->flush() === false)
+					return false;
+			} catch(\Doctrine\DBAL\Exception\UniqueConstraintViolationException $e) {
+				return false;
+			}
+		}
 		return true;
+	}
+
+	/**
+	 * Delete
+	 *
+	 * Apaga a conta do usuario.
+	 *
+	 * As amizades sao gravadas em gde_usuarios_amigos nas duas direcoes, mas
+	 * so a direcao id_usuario esta mapeada (Usuario::$amigos). A direcao
+	 * id_amigo nao tem colecao inversa nenhuma, entao o cascade do Doctrine
+	 * nao a enxerga e o DELETE da gde_usuarios batia na FK
+	 * FK_1C2916CAF50EB608 (id_amigo), deixando a exclusao de conta quebrada
+	 * para qualquer usuario que alguem tivesse adicionado.
+	 *
+	 * Por isso as amizades onde este usuario aparece como amigo sao apagadas
+	 * antes, por DQL, para nao ter que hidratar a colecao inteira.
+	 *
+	 * O mesmo vale para as outras tabelas que apontam para o usuario sem cascade
+	 * (ver Soltar_Dependentes). Tudo roda numa transacao: se algo falhar, a conta
+	 * fica inteira, em vez de sobrar sem amigos nem notas.
+	 *
+	 * @param boolean $flush
+	 * @return boolean
+	 * @throws \Doctrine\ORM\ORMException
+	 */
+	public function Delete($flush = true) {
+		if($this->getId() == null)
+			return true;
+
+		self::StartTrans();
+		try {
+			$this->Soltar_Dependentes();
+			$ok = (parent::Delete($flush) !== false);
+		} catch(\Throwable $e) {
+			self::CompleteTrans(false);
+			throw $e;
+		}
+		return (self::CompleteTrans($ok) === true);
+	}
+
+	/**
+	 * Soltar_Dependentes
+	 *
+	 * Resolve tudo que aponta para este usuario e que o cascade nao alcanca. O
+	 * que e pessoal (amizades, notas, mensagens e mural, com as respostas) e
+	 * apagado. Avaliacoes e colaboracoes ficam, mas sem o autor: as medias dos
+	 * professores e os dados ja aprovados nao podem mudar porque alguem saiu.
+	 *
+	 * @return void
+	 */
+	private function Soltar_Dependentes() {
+		$executar = function($dql, array $parametros) {
+			return self::_EM()->createQuery($dql)->setParameters($parametros)->execute();
+		};
+		$usuario = array('usuario' => $this->getId());
+
+		$executar('DELETE FROM GDE\UsuarioAmigo A WHERE A.amigo = :usuario', $usuario);
+		$executar('DELETE FROM GDE\Nota N WHERE N.usuario = :usuario', $usuario);
+		$executar('DELETE FROM GDE\Mensagen M WHERE M.origem = :usuario OR M.destino = :usuario', $usuario);
+
+		// Mural: junta as respostas (e as respostas delas), que caem com o original
+		$ids = array();
+		$novos = array_column(self::_EM()
+			->createQuery('SELECT A.id_acontecimento FROM GDE\Acontecimento A WHERE A.origem = :usuario OR A.destino = :usuario')
+			->setParameters($usuario)
+			->getScalarResult(), 'id_acontecimento');
+		while(count($novos) > 0) {
+			$ids = array_merge($ids, $novos);
+			$respostas = array();
+			foreach(array_chunk($novos, 1000) as $lote)
+				$respostas = array_merge($respostas, array_column(self::_EM()
+					->createQuery('SELECT A.id_acontecimento FROM GDE\Acontecimento A WHERE A.original IN (:ids)')
+					->setParameter('ids', $lote)
+					->getScalarResult(), 'id_acontecimento'));
+			$novos = array_diff($respostas, $ids);
+		}
+		// Solta os originais primeiro: o banco confere a FK linha a linha, e um
+		// DELETE so com original e resposta juntos falharia conforme a ordem
+		foreach(array_chunk($ids, 1000) as $lote)
+			$executar('UPDATE GDE\Acontecimento A SET A.original = NULL WHERE A.original IN (:ids)', array('ids' => $lote));
+		foreach(array_chunk($ids, 1000) as $lote)
+			$executar('DELETE FROM GDE\Acontecimento A WHERE A.id_acontecimento IN (:ids)', array('ids' => $lote));
+
+		foreach(array('AvaliacaoResposta', 'ColaboracaoProfessor', 'ColaboracaoOferecimento') as $classe)
+			$executar('UPDATE GDE\\'.$classe.' X SET X.usuario = NULL WHERE X.usuario = :usuario', $usuario);
 	}
 
 	/**
@@ -1393,22 +1642,28 @@ class Usuario extends Base {
 		if($Disciplina->getID() == null)
 			return false;
 
+		// Pode haver mais de um registro da mesma disciplina: quem reprovou e marcou
+		// como parcial e esta cursando de novo tem o parcial e o do periodo atual
+		// (a Arvore e o Planejado acrescentam as atuais as eliminadas). O completo
+		// tem precedencia; o parcial so serve se nao houver outro.
 		$criteria = Criteria::create()->where(Criteria::expr()->eq("disciplina", $Disciplina));
-		$criteria->setMaxResults(1);
-		$Eliminadas = $this->getEliminadas()->matching($criteria);
-		$Eliminada = ($Eliminadas->count() > 0) ? $Eliminadas->first() : null;
+		$Eliminada = null;
+		foreach($this->getEliminadas()->matching($criteria) as $Candidata) {
+			if(($Ate !== null) && ($Candidata->getPeriodo(false) !== null) && ($Candidata->getPeriodo()->getId() != $Ate->getId()) && ($Candidata->getPeriodo()->Anterior_A($Ate) === false))
+				continue;
+			if($Candidata->getParcial(false) === false) {
+				$Eliminada = $Candidata;
+				break;
+			}
+			if(($parcial === true) && ($Eliminada === null))
+				$Eliminada = $Candidata;
+		}
 		if($Eliminada === null)
 			return false;
 
-		if(($Ate !== null) && ($Eliminada->getPeriodo(false) !== null) && ($Eliminada->getPeriodo()->getId() != $Ate->getId()) && ($Eliminada->getPeriodo()->Anterior_A($Ate) === false))
-			return false;
-
-		if(($parcial === true) || ($Eliminada->getParcial(false) === false)) {
-			return ($novo_formato)
-				? $Eliminada
-				: $Eliminada->toOld();
-		} else
-			return false;
+		return ($novo_formato)
+			? $Eliminada
+			: $Eliminada->toOld();
 	}
 
 	/**
@@ -1505,7 +1760,7 @@ class Usuario extends Base {
 	public function Enviar_Foto($arquivo) {
 		$m_largura = 128;
 		$m_altura = 150;
-		if((is_uploaded_file($arquivo['tmp_name']) === false) || ($arquivo['size'] > 5242880))
+		if((is_uploaded_file($arquivo['tmp_name']) === false) || ($arquivo['size'] > self::Foto_Tam_Max()))
 			return false;
 		list($largura, $altura, $tipo) = getimagesize($arquivo['tmp_name']);
 		if($tipo == IMAGETYPE_JPEG) {
@@ -1541,6 +1796,21 @@ class Usuario extends Base {
 			return true;
 		} else
 			return false;
+	}
+
+	/**
+	 * Foto_Tam_Max
+	 *
+	 * O limite do servidor pode ser menor que o do GDE. Prometer mais do que ele
+	 * aceita fazia a foto ser ignorada com mensagem de sucesso.
+	 *
+	 * @param bool $em_mb Se for true, retorna em MB, para mostrar na tela
+	 * @return int|string Em bytes, ou em MB
+	 */
+	public static function Foto_Tam_Max($em_mb = false) {
+		$servidor = ini_parse_quantity(ini_get('upload_max_filesize'));
+		$bytes = ($servidor > 0) ? min(self::FOTO_TAM_MAX, $servidor) : self::FOTO_TAM_MAX;
+		return ($em_mb) ? rtrim(rtrim(number_format($bytes / 1048576, 1, ',', ''), '0'), ',') : $bytes;
 	}
 
 	/**
@@ -1660,27 +1930,20 @@ class Usuario extends Base {
 	}
 
 	// Soh pra Planejador... Nao salva!
-	public function Adicionar_Oferecimentos($Oferecimentos = array()) {
-		if($this->getAluno(false) === null)
-			return;
-		foreach($Oferecimentos as $Oferecimento)
-			$this->getAluno()->addOferecimentos($Oferecimento);
-	}
-
-	// Soh pra Planejador... Nao salva!
-	public function Remover_Oferecimentos($Oferecimentos = array()) {
-		if($this->getAluno(false) === null)
-			return;
-		foreach($Oferecimentos as $Oferecimento)
-			$this->getAluno()->removeOferecimentos($Oferecimento);
-	}
-
-	// Soh pra Planejador... Nao salva!
 	public function Substituir_Oferecimentos($Oferecimentos, $periodo) {
-		if($this->getAluno(false) === null)
+		$Aluno = $this->getAluno(false);
+		if($Aluno === null)
 			return;
-		$this->Remover_Oferecimentos($this->getAluno()->getOferecimentos($periodo));
-		$this->Adicionar_Oferecimentos($Oferecimentos);
+		// Troca a lista em memoria, sem tocar em Oferecimento.alunos (carregaria todos
+		// os colegas). O Aluno precisa ser read-only, senao o flush apagaria matriculas.
+		$Aluno->markReadOnly();
+		$Lista = array();
+		foreach($Aluno->getOferecimentos() as $Oferecimento)
+			if($Oferecimento->getPeriodo()->getId_Periodo() != $periodo)
+				$Lista[] = $Oferecimento;
+		foreach($Oferecimentos as $Oferecimento)
+			$Lista[] = $Oferecimento;
+		$Aluno->setOferecimentos($Lista, false);
 	}
 
 }

@@ -43,7 +43,8 @@ if($tp == 'tudo') {
 		$qts[$tp] = max(1, min(intval($_POST['resultados_pagina']), 100));
 	else
 		$qts[$tp] = 20;
-	$apg[$tp] = (isset($_POST['p'])) ? intval($_POST['p'])-1 : 0;
+	// O teto evita OFFSET absurdo (e estouro de inteiro) com uma pagina inventada
+	$apg[$tp] = (isset($_POST['p'])) ? max(1, min(intval($_POST['p']), 100000))-1 : 0;
 	$sta[$tp] = $apg[$tp] * $qts[$tp];
 }
 
@@ -225,7 +226,7 @@ $fim[$tp] = $sta[$tp] + $qts[$tp];
 if($fim[$tp] > $total[$tp])
 	$fim[$tp] = $total[$tp];
 
-$pgs = ceil(intval($total[$tp]) / intval($qts[$tp]));
+$pgs = intval(ceil(intval($total[$tp]) / intval($qts[$tp])));
 $paginas = "";
 $range = 3;
 
@@ -241,10 +242,8 @@ for($i = 0; $i < $range; $i++) {
 	if($upper < $pgs + $range)
 		$upper++;
 }
-while($lower <= $range + 1)
-	$lower++;
-while($upper >= $pgs - $range)
-	$upper--;
+$lower = max($lower, $range + 2);
+$upper = min($upper, $pgs - $range - 1);
 
 if(($apg[$tp] + 1) - $lower == $range && ($apg[$tp] + 1) != $lower && $lower != ($range + 2))
 	$paginas .= ' ... ';
@@ -278,6 +277,8 @@ if($tp == 'tudo') {
 <?php
 }
 if($qts['alunos'] != 0) {
+	if(count($Alunos) > 0) // A lista pergunta de cada um se e amigo
+		$_Usuario->Carregar_Amigos();
 	if($total['alunos'] == 0) {
 		if($tp != 'tudo')
 			echo '<br />Nenhum resultado encontrado!';
@@ -299,7 +300,7 @@ if($qts['alunos'] != 0) {
 				</tr>
 				<tr>
 					<td width="25%" height="20%"><strong>Nome:</strong></td>
-					<td height="20%"><a href="<?= CONFIG_URL; ?>perfil/?aluno=<?= $Aluno->getRA(); ?>"><?= ($Aluno->getUsuario(false) !== null) ? (($_Usuario->Amigo($Aluno->getUsuario()) !== false)?"<strong>":null).$Aluno->getNome().(($_Usuario->Amigo($Aluno->getUsuario()) !== false)?"</strong>":null) : $Aluno->getNome(); ?></a></td>
+					<td height="20%"><a href="<?= CONFIG_URL; ?>perfil/?aluno=<?= $Aluno->getRA(); ?>"><?= ($Aluno->getUsuario(false) !== null) ? (($_Usuario->Amigo($Aluno->getUsuario()) !== false)?"<strong>":null).$Aluno->getNome(true).(($_Usuario->Amigo($Aluno->getUsuario()) !== false)?"</strong>":null) : $Aluno->getNome(true); ?></a></td>
 				</tr>
 				<tr>
 					<td width="25%" height="20%"><strong>Curso:</strong></td>

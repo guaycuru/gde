@@ -77,6 +77,10 @@ class OferecimentoReserva extends Base {
 	/**
 	 * @var string|null
 	 *
+	 * Faz parte da chave (ver catalogo_reserva). Nunca e NULL na view (medido
+	 * em 2026-12 nas 50.408 linhas), apesar do nullable.
+	 *
+	 * @ORM\Id
 	 * @ORM\Column(name="CMODAL", type="string", length=2, nullable=true)
 	 */
 	protected $sigla_modalidade;
@@ -84,6 +88,14 @@ class OferecimentoReserva extends Base {
 	/**
 	 * @var int|null
 	 *
+	 * Faz parte da chave: sem ela, as reservas do mesmo curso para catalogos
+	 * diferentes (ex.: EF001 A, curso 45, catalogos 2023 a 2026) viravam um
+	 * objeto so no identity map. O cron enxergava so o catalogo da primeira
+	 * linha e removia os outros, e como a view nao tem ordem, a cada execucao
+	 * um catalogo diferente era "adicionado" e outro "removido". Nunca e NULL
+	 * na view (0 = sem catalogo), apesar do nullable.
+	 *
+	 * @ORM\Id
 	 * @ORM\Column(name="ACATRESE", type="integer", nullable=true)
 	 */
 	protected $catalogo_reserva;

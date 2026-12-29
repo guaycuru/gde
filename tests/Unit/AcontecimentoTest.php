@@ -3,6 +3,7 @@
 namespace GDE\Tests\Unit;
 
 use GDE\Acontecimento;
+use GDE\Usuario;
 use PHPUnit\Framework\TestCase;
 
 class AcontecimentoTest extends TestCase {
@@ -89,5 +90,18 @@ class AcontecimentoTest extends TestCase {
 	public function testProcessarLinkificaDominioComWWW() {
 		$resultado = Acontecimento::Processar('acesse www.example.com agora');
 		$this->assertStringContainsString('<a href="http://www.example.com" target="_blank">www.example.com</a>', $resultado);
+	}
+
+	// Contas antigas podem ter login com HTML: o cadastro nao validava
+	public function testGetLinkCodificaOLogin() {
+		$U = new Usuario();
+		$U->setLogin('"><script src=//x.io></script>');
+		$A = new Acontecimento();
+		$A->setOrigem($U);
+		$this->assertStringNotContainsString('<', $A->getLink());
+		$this->assertStringNotContainsString('"', $A->getLink());
+
+		$U->setLogin('fulano_42');
+		$this->assertSame(CONFIG_URL.'perfil/?usuario=fulano_42', $A->getLink());
 	}
 }

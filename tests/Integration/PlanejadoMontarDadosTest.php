@@ -170,11 +170,30 @@ class PlanejadoMontarDadosTest extends IntegrationTestCase {
 		$this->assertTrue($Bloco['Disciplina']['pode']);
 		$this->assertTrue($Bloco['Disciplina']['tem']);
 
-		// Diferente do planejador inteiro: nunca marca como adicionado, as vagas
-		// vem como string e nao ha checagem de reserva
+		// Diferente do planejador inteiro: nunca marca como adicionado e as vagas
+		// vem como string
 		$this->assertFalse($Bloco['Oferecimentos']['A']['adicionado']);
 		$this->assertSame('40', $Bloco['Oferecimentos']['A']['vagas']);
-		$this->assertArrayNotHasKey('viola_reserva', $Bloco['Oferecimentos']['A']);
+		$this->assertFalse($Bloco['Oferecimentos']['A']['viola_reserva']);
+	}
+
+	public function testMontarDadosUsaOsCreditosDoCatalogoDoUsuario() {
+		$this->seed();
+		// Usuario do catalogo 2020: valem os 4 creditos do catalogo 2015, nao os 6 atuais
+		$this->Disciplina->setCreditos_Catalogos(array('2015' => 4, '2023' => 6));
+		$this->Disciplina->Save(true);
+		$Ret = $this->Planejado->Montar_Dados($this->Usuario);
+
+		$this->assertSame(4, $Ret['Oferecimentos']['D'.$this->Disciplina->getId()]['Disciplina']['creditos']);
+	}
+
+	public function testMontarDadosDisciplinaUsaOsCreditosDoCatalogoDoUsuario() {
+		$this->seed(false);
+		$this->Disciplina->setCreditos_Catalogos(array('2015' => 4, '2023' => 6));
+		$this->Disciplina->Save(true);
+		$Ret = $this->Planejado->Montar_Dados_Disciplina($this->Usuario, $this->Disciplina);
+
+		$this->assertSame(4, $Ret['Oferecimentos'][$this->Disciplina->getId()]['Disciplina']['creditos']);
 	}
 
 	public function testMontarDadosDisciplinaDeUsuarioSemCursoRetornaNull() {

@@ -129,6 +129,9 @@ class UsuarioToken extends Base {
 		$Token = self::Load($dados['id_token']);
 		if($Token->Conferir_Dados($dados['id_usuario'], $dados['token']) === false)
 			return false;
+		// O cookie de sessao nao tem validade no navegador, entao a idade e conferida aqui
+		if($Token->getData_Criacao() < self::Data_Limite())
+			return false;
 		return $Token->getUsuario();
 	}
 
@@ -181,12 +184,33 @@ class UsuarioToken extends Base {
 	}
 
 	/**
+	 * Excluir_Outros
+	 *
+	 * Encerra as sessoes de $Usuario em outros navegadores. Usar ao trocar a senha.
+	 *
+	 * @param Usuario $Usuario
+	 * @param string|null $manter Cookie da sessao que continua valendo
+	 * @return void
+	 */
+	public static function Excluir_Outros(Usuario $Usuario, $manter = null) {
+		$dados = (is_string($manter)) ? self::Dados(trim($manter)) : false;
+		self::_EM()->createQuery('DELETE '.static::class.' T WHERE T.usuario = ?1 AND T.id_token <> ?2')
+			->setParameters(array(1 => $Usuario->getID(), 2 => ($dados !== false) ? intval($dados['id_token']) : 0))
+			->execute();
+	}
+
+	/**
+	 * @return \DateTime Tokens criados antes desta data nao valem mais
+	 */
+	private static function Data_Limite() {
+		return new \DateTime('-'.(CONFIG_COOKIE_DIAS+1).' days');
+	}
+
+	/**
 	 * @return void
 	 */
 	public static function Remover_Tokens_Antigos() {
-		$Data = new \DateTime();
-		$Data->modify('-'.(CONFIG_COOKIE_DIAS+1).' days');
 		$dql = "DELETE ".static::class." AS T WHERE T.data_criacao < ?1";
-		self::_EM()->createQuery($dql)->setParameters(array(1 => $Data))->execute();
+		self::_EM()->createQuery($dql)->setParameters(array(1 => self::Data_Limite()))->execute();
 	}
 }

@@ -4,6 +4,7 @@ namespace GDE;
 
 use Doctrine\Common\Collections\ArrayCollection;
 use Doctrine\ORM\Mapping as ORM;
+use Doctrine\ORM\PersistentCollection;
 use Doctrine\ORM\Query\ResultSetMappingBuilder;
 
 /**
@@ -179,6 +180,20 @@ class Aluno extends Base {
 		//self::NIVEL_EGRESSADO => 'Egressado'
 	);
 
+	/**
+	 * Nivel_Horario
+	 *
+	 * Normaliza o nivel recebido da requisicao para os horarios: so existem
+	 * graduacao e pos. Qualquer outra coisa (inclusive um array, como em n[]=)
+	 * vira graduacao, para o valor poder ser impresso na pagina sem risco.
+	 *
+	 * @param mixed $n
+	 * @return string NIVEL_GRAD ou NIVEL_POS
+	 */
+	public static function Nivel_Horario($n) {
+		return ((is_string($n)) && (strncmp($n, self::NIVEL_POS, 1) === 0)) ? self::NIVEL_POS : self::NIVEL_GRAD;
+	}
+
 	// ToDo: Remover isso!
 	public static $ordens_nome = array('Relev&acirc;ncia', 'RA', 'Nome', 'N&iacute;vel');
 	public static $ordens_inte = array('`rank`', 'A.ra', 'A.nome', 'A.nivel');
@@ -334,6 +349,7 @@ class Aluno extends Base {
 			$ordem = ($ordem == 'A.ra ASC') ? "ORD ASC" : "ORD DESC";
 		}
 
+		// Em array: hidratar os alunos aqui buscaria o usuario de cada um (ver Por_RAs)
 		$dql = "SELECT DISTINCT A".$extra_select." FROM ".static::class." AS A ".$joins.$where." ORDER BY ".$ordem;
 		$query = self::_EM()->createQuery($dql)->setParameters($bind);
 		if($limit > 0)
@@ -342,7 +358,49 @@ class Aluno extends Base {
 			$query->setFirstResult($start);
 		if((!defined('FORCE_NO_CACHE')) && (defined('CONFIG_RESULT_CACHE')) && (CONFIG_RESULT_CACHE === true) && (RESULT_CACHE_AVAILABLE === true))
 			$query->enableResultCache(CONFIG_RESULT_CACHE_TTL);
-		return $query->getResult();
+		return self::Por_RAs(array_column($query->getArrayResult(), 'ra'));
+	}
+
+	/**
+	 * Carregar_Por_Usuarios
+	 *
+	 * Traz de uma vez os alunos de varios usuarios, com os cursos deles. Para as
+	 * telas que mostram os dados academicos de uma lista de pessoas.
+	 *
+	 * @param integer[] $ids_usuarios
+	 * @return void
+	 */
+	public static function Carregar_Por_Usuarios(array $ids_usuarios) {
+		if(count($ids_usuarios) == 0)
+			return;
+		self::_EM()->createQuery('SELECT A, U, UC, G, P FROM GDE\\Aluno A INNER JOIN A.usuario U LEFT JOIN U.config UC LEFT JOIN A.curso G LEFT JOIN A.curso_pos P WHERE U.id_usuario IN (?1)')
+			->setParameter(1, array_values($ids_usuarios))
+			->getResult();
+	}
+
+	/**
+	 * Por_RAs
+	 *
+	 * Carrega varios alunos ja com o usuario e a configuracao dele: sao o lado
+	 * inverso de um OneToOne, que o Doctrine buscaria com uma consulta para cada.
+	 * Fica fora do cache de resultados porque traz a linha inteira do usuario.
+	 *
+	 * @param integer[] $ras
+	 * @return Aluno[] Na mesma ordem dos RAs
+	 */
+	private static function Por_RAs(array $ras) {
+		if(count($ras) == 0)
+			return array();
+		$Por_RA = array();
+		foreach(self::_EM()->createQuery('SELECT A, U, C FROM GDE\\Aluno A LEFT JOIN A.usuario U LEFT JOIN U.config C WHERE A.ra IN (?1)')
+			->setParameter(1, $ras)
+			->getResult() as $Aluno)
+			$Por_RA[$Aluno->getRA(false)] = $Aluno;
+		$Alunos = array();
+		foreach($ras as $ra)
+			if(isset($Por_RA[$ra]))
+				$Alunos[] = $Por_RA[$ra];
+		return $Alunos;
 	}
 
 	/**
@@ -428,12 +486,12 @@ class Aluno extends Base {
 		}
 
 		$rsm = new ResultSetMappingBuilder(self::_EM());
-		$rsm->addRootEntityFromClassMetadata(static::class, 'A');
+		$rsm->addScalarResult('ra', 'ra', 'integer');
 		$query = self::_EM()->createNativeQuery($sql, $rsm);
 		$query->setParameter('q', $q);
 		if((!defined('FORCE_NO_CACHE')) && (defined('CONFIG_RESULT_CACHE')) && (CONFIG_RESULT_CACHE === true) && (RESULT_CACHE_AVAILABLE === true))
 			$query->enableResultCache(CONFIG_RESULT_CACHE_TTL);
-		return $query->getResult();
+		return self::Por_RAs(array_column($query->getScalarResult(), 'ra'));
 	}
 
 	/**
@@ -473,6 +531,24 @@ class Aluno extends Base {
 	}
 
 	/**
+	 * Carregar_Oferecimentos
+	 *
+	 * Traz todo o historico deste Aluno com as disciplinas e os docentes numa
+	 * consulta so. Para as telas que percorrem todas as turmas ja cursadas.
+	 *
+	 * @return void
+	 */
+	public function Carregar_Oferecimentos() {
+		$Oferecimentos = parent::getOferecimentos();
+		if((!($Oferecimentos instanceof PersistentCollection)) || ($Oferecimentos->isInitialized()) || ($Oferecimentos->isDirty()))
+			return;
+		// O usuario do docente (e a configuracao dele) vem junto porque o Doctrine buscaria um a um
+		self::_EM()->createQuery('SELECT A, O, D, P, U, C FROM GDE\\Aluno A LEFT JOIN A.oferecimentos O LEFT JOIN O.disciplina D LEFT JOIN O.professores P LEFT JOIN P.usuario U LEFT JOIN U.config C WHERE A.ra = ?1 ORDER BY O.id_oferecimento ASC')
+			->setParameter(1, $this->getRA(false))
+			->getResult();
+	}
+
+	/**
 	 * getOferecimentos
 	 *
 	 * Retorna a lista de Oferecimentos deste Aluno, opcionalmente filtrada por $periodo ou $niveis
@@ -484,10 +560,7 @@ class Aluno extends Base {
 	 * @return ArrayCollection|Oferecimento[]|string
 	 */
 	public function getOferecimentos($periodo = null, $niveis = array(), $formatado = false, $links = true) {
-		if($niveis == Disciplina::NIVEL_GRAD)
-			$niveis = Disciplina::$NIVEIS_GRAD;
-		elseif(is_array($niveis) === false)
-			$niveis = array($niveis);
+		$niveis = Disciplina::Lista_Niveis($niveis);
 
 		if(($periodo == null) && (count($niveis) == 0))
 			$Oferecimentos = parent::getOferecimentos();
@@ -529,8 +602,8 @@ class Aluno extends Base {
 			foreach($Oferecimentos as &$Oferecimento) {
 				$lista[] = ($links)
 					? "<a href=\"" . CONFIG_URL . "oferecimento/" .$Oferecimento->getID() . "/\" title=\"" . $Oferecimento->getDisciplina(true)->getNome(true) . "\">" .
-						$Oferecimento->getSigla(true) . $Oferecimento->getTurma() . "</a> (" . $Oferecimento->getDisciplina(true)->getCreditos(true) . ")"
-					: $Oferecimento->getSigla(true) . $Oferecimento->getTurma(true) . " (" . $Oferecimento->getDisciplina(true)->getCreditos(true) . ")";
+						$Oferecimento->getSigla(true) . $Oferecimento->getTurma() . "</a> (" . $Oferecimento->getCreditos(true) . ")"
+					: $Oferecimento->getSigla(true) . $Oferecimento->getTurma(true) . " (" . $Oferecimento->getCreditos(true) . ")";
 			}
 			return (count($lista) > 0) ? implode(", ", $lista) : '-';
 		}
@@ -547,10 +620,7 @@ class Aluno extends Base {
 	 * @return ArrayCollection|Oferecimento[]|string
 	 */
 	public function getTrancados($periodo = null, $niveis = array(), $formatado = false) {
-		if($niveis == Disciplina::NIVEL_GRAD)
-			$niveis = Disciplina::$NIVEIS_GRAD;
-		elseif(is_array($niveis) === false)
-			$niveis = array($niveis);
+		$niveis = Disciplina::Lista_Niveis($niveis);
 
 		if(($periodo == null) && (count($niveis) == 0))
 			$Trancados = parent::getTrancados();
@@ -580,7 +650,7 @@ class Aluno extends Base {
 			$lista = array();
 			foreach($Trancados as $Trancado)
 				$lista[] = "<a href=\"".CONFIG_URL."oferecimento/".$Trancado->getID()."/\" title=\"".$Trancado->getDisciplina(true)->getNome(true)."\">".
-					$Trancado->getSigla(true).$Trancado->getTurma(true)."</a> (".$Trancado->getDisciplina()->getCreditos(true).")";
+					$Trancado->getSigla(true).$Trancado->getTurma(true)."</a> (".$Trancado->getCreditos(true).")";
 			return (count($lista) > 0) ? implode(", ", $lista) : '-';
 		}
 	}
@@ -595,10 +665,7 @@ class Aluno extends Base {
 	 * @return array
 	 */
 	public function Monta_Horario($periodo = null, $niveis = array()) {
-		if($niveis == Disciplina::NIVEL_GRAD)
-			$niveis = Disciplina::$NIVEIS_GRAD;
-		elseif(is_array($niveis) === false)
-			$niveis = array($niveis);
+		$niveis = Disciplina::Lista_Niveis($niveis);
 		$Lista = array();
 		foreach($this->getOferecimentos($periodo, $niveis) as $Oferecimento)
 			foreach($Oferecimento->getDimensoes() as $Dimensao)
@@ -617,13 +684,13 @@ class Aluno extends Base {
 	 * @throws \Doctrine\ORM\Query\QueryException
 	 */
 	public function Creditos_Atuais($periodo = null, $niveis = array()) {
-		if(!is_array($niveis))
-			$niveis = array($niveis);
+		$niveis = Disciplina::Lista_Niveis($niveis);
 
 		if(is_object($periodo))
 			$periodo = $periodo->getID();
 
-		$dql = 'SELECT SUM(D.creditos) FROM GDE\\Aluno AS A '.
+		// Creditos da turma (catalogo dela) e, nas turmas antigas, os da disciplina
+		$dql = 'SELECT SUM(COALESCE(O.creditos, D.creditos)) FROM GDE\\Aluno AS A '.
 			'INNER JOIN A.oferecimentos AS O INNER JOIN O.disciplina AS D '.
 			'WHERE A.ra = ?1 AND O.periodo = ?2';
 
@@ -652,7 +719,7 @@ class Aluno extends Base {
 	public function Creditos_Trancados($periodo = null, $niveis = array()) {
 		$creditos = 0;
 		foreach($this->getTrancados($periodo, $niveis) as $Oferecimento)
-			$creditos += $Oferecimento->getDisciplina()->getCreditos();
+			$creditos += $Oferecimento->getCreditos();
 		return $creditos;
 	}
 

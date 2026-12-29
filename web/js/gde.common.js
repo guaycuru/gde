@@ -41,6 +41,22 @@ var LimpaPraRegExp = function(str) {
 	return str.replace(/[^a-z0-9 ]/gi, '.');
 };
 
+// Escapa o texto para HTML e envolve em span os trechos que casam com re (que precisa da flag g)
+var DestacaTermo = function(texto, re) {
+	var escapa = function(s) { return $('<div></div>').text(s).html(); };
+	var saida = '';
+	var ultimo = 0;
+	texto.replace(re, function(achado) {
+		var pos = arguments[arguments.length - 2];
+		if(achado != '') {
+			saida += escapa(texto.substring(ultimo, pos)) + "<span class='autocomplete_highlight'>" + escapa(achado) + "</span>";
+			ultimo = pos + achado.length;
+		}
+		return achado;
+	});
+	return saida + escapa(texto.substring(ultimo));
+};
+
 ;(function($){
 	$.fn.Procura_Amigo = function(lista) {
 		this.val('');
@@ -77,7 +93,7 @@ var LimpaPraRegExp = function(str) {
 			'labelField': false, // false para usar o valField como label
 			'valField': false, // false para usar o proprio item
 			'cache': true, // Procura por strings inteiras no cache
-			'advCache': true, // Procura tambem por substrings no cache, nao recomendavel se a busca tem limite!
+			'advCache': true, // Procura tambem por substrings no cache, mas so nos que vieram completos (ver o total)
 			'espacoLike': true, // Uma busca por A D pode retornar A b c D
 			'obrigatorio': true, // Eh obrigatorio selecionar um valor do autocomplete
 			'instantaneo': false, // Comeca a procurar assim que "sente" a digitacao de uma tecla
@@ -95,6 +111,7 @@ var LimpaPraRegExp = function(str) {
 				opcoes.labelField = opcoes.valField;
 		}
 		var cache = {};
+		var incompletos = {}; // Termos cuja resposta foi cortada pelo limite do servidor
 		var source = function(request, response) {
 			if((!opcoes.instantaneo) && (buscando))
 				return;
@@ -116,6 +133,8 @@ var LimpaPraRegExp = function(str) {
 						var sdata = [];
 						var sdatal = 0;
 						for(c in cache) {
+							if(incompletos[c]) // Os que ficaram de fora podem casar com o termo novo
+								continue;
 							if(c.length <= sdatal) // Soh me interessa o termo do cache com o maior tamanho
 								continue;
 							var re = new RegExp(LimpaPraRegExp(c), 'i');
@@ -173,6 +192,7 @@ var LimpaPraRegExp = function(str) {
 							});
 						}
 						cache[request.term] = ndata;
+						incompletos[request.term] = (res.total > ndata.length);
 						response(ndata);
 						buscando = false;
 						return;
@@ -213,12 +233,10 @@ var LimpaPraRegExp = function(str) {
 			este.data('autocomplete')._renderItem = function(ul, item) {
 				if(!opcoes.espacoLike) {
 					var term = RegExpAcentos(LimpaPraRegExp(this.term));
-					var re = new RegExp(term, 'i');
-					var t = item.label.replace(re, "<span class='autocomplete_highlight'>$&</span>");
+					var t = DestacaTermo(item.label, new RegExp(term, 'ig'));
 				} else {
 					var terms = RegExpAcentos(LimpaPraRegExp(this.term)).split(' ');
-					var re = new RegExp(terms.join('|'), 'ig');
-					var t = item.label.replace(re, "<span class='autocomplete_highlight'>$&</span>");
+					var t = DestacaTermo(item.label, new RegExp(terms.join('|'), 'ig'));
 				}
 				return $("<li></li>")
 				  .data("item.autocomplete", item)

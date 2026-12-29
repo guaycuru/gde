@@ -146,9 +146,10 @@ class UsuarioEliminada extends Base {
 	 * @param $Possiveis UsuarioEliminada[]
 	 * @param $lcreditos array()
 	 * @param $lconjuntos array()
+	 * @param int|null $catalogo Catalogo do aluno, para os creditos das disciplinas (ver Arvore::Creditos)
 	 * @return array|false
 	 */
-	public function Elimina_Eletiva(&$Faltantes, $Possiveis, &$lcreditos, &$lconjuntos) {
+	public function Elimina_Eletiva(&$Faltantes, $Possiveis, &$lcreditos, &$lconjuntos, $catalogo = null) {
 		// ToDo: Usar ID ao inves de sigla
 		$creditos = 0;
 		$ret = array('creditos' => 0, 'diff_creditos' => 0, 'siglas' => array());
@@ -168,14 +169,16 @@ class UsuarioEliminada extends Base {
 					$Eliminadas = $this->Elimina($Disciplina, $Possiveis);
 					if($Eliminadas !== false) {
 						foreach($Eliminadas as $Eli) {
-							$ret['creditos'] += $Eli->getDisciplina(true)->getCreditos(false);
+							$ret['creditos'] += $Eli->getDisciplina(true)->getCreditos(false, false, $catalogo);
 							$ret['siglas'][] = $Eli->getDisciplina(true)->getSigla(false);
 						}
-						// Se ela foi eliminada por equivalencia, e as equivalentes somam mais creditos que a original...
-						if($ret['creditos'] > $Disciplina->getCreditos())
-							$ret['diff_creditos'] += $creditos - $Disciplina->getCreditos();
+						// O bloco so aproveita os creditos da disciplina dele, e no maximo o que
+						// ainda faltava. O que passar disso (equivalentes com mais creditos, ou
+						// disciplina maior que o resto do bloco) volta para o total, senao o CP
+						// conta creditos feitos sem contrapartida e chega a 100% antes da hora
+						$ret['diff_creditos'] = max(0, $ret['creditos'] - min($Disciplina->getCreditos(false, false, $catalogo), $faltcreditos));
 						$creditos = $faltcreditos;
-						$creditos -= $Disciplina->getCreditos();
+						$creditos -= $Disciplina->getCreditos(false, false, $catalogo);
 						if($creditos <= 0)
 							unset($Faltantes[$c]);
 						else {
@@ -190,7 +193,7 @@ class UsuarioEliminada extends Base {
 					}
 				} else { // Livre ou semi-livre
 					if(CurriculoEletiva::Bate_Eletiva($sigla, $this->getDisciplina(true)->getSigla(false), true)) {
-						$ret['creditos'] = $this->getDisciplina(true)->getCreditos();
+						$ret['creditos'] = $this->getDisciplina(true)->getCreditos(false, false, $catalogo);
 						$ret['siglas'] = array($this->getDisciplina(true)->getSigla(false));
 						$ret['eliminada'] = $sigla;
 						$creditos = $faltcreditos;

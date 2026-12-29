@@ -52,6 +52,9 @@ class CurriculoEletivaConjunto extends Base {
 	 */
 	protected $sigla;
 
+	// Disciplina vazia, quando nao temos a do conjunto no DB
+	private $_vazia = null;
+
 	/**
 	 * @return Disciplina|null
 	 * @throws \Doctrine\ORM\NonUniqueResultException
@@ -70,9 +73,14 @@ class CurriculoEletivaConjunto extends Base {
 			return parent::getDisciplina();
 		}
 
+		if($this->_vazia !== null)
+			return $this->_vazia;
+
 		$Disciplina = Disciplina::Por_Sigla($this->getSigla(false), Disciplina::$NIVEIS_GRAD);
 
-		if((parent::getDisciplina(false) === null) && ($Disciplina->getID() != null)) {
+		if($Disciplina->getID() == null)
+			$this->_vazia = $Disciplina;
+		else {
 			$this->setDisciplina($Disciplina);
 			$this->Save(false);
 			self::_EM()->flush($this);

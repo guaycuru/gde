@@ -27,6 +27,13 @@ RUN apt-get update && apt-get install -y \
 RUN echo "sendmail_path = /usr/bin/msmtp -t -i" > /usr/local/etc/php/conf.d/mail.ini \
     && touch /var/log/msmtp.log && chown www-data:www-data /var/log/msmtp.log
 
+# Nao expoe versoes: sem X-Powered-By do PHP, e o header Server do Apache
+# vira so "Apache" (sem versao/SO), tambem nas paginas de erro.
+RUN echo "expose_php = Off" > /usr/local/etc/php/conf.d/security.ini \
+    && sed -ri -e 's/^ServerTokens .*/ServerTokens Prod/' \
+        -e 's/^ServerSignature .*/ServerSignature Off/' \
+        /etc/apache2/conf-available/security.conf
+
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 
 WORKDIR /var/www/html

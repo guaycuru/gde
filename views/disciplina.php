@@ -220,11 +220,10 @@ if(isset($_GET['m'])) {
 								echo "Pontua&ccedil;&atilde;o: <span id=\"span_fixo_".$Pergunta->getID()."_".$Disciplina->getID()."\" style=\"font-weight: bold;\">".number_format($Media['w'], 2, ',', '.')."</span> (".$Media['v']." votos)";
 								echo "<br />";
 							}
+							// Estas perguntas sao sobre um professor na disciplina: o voto e na pagina que tem os dois
 							$pode = $Pergunta->Pode_Votar($_Usuario, null, $Disciplina);
-							if($pode === true)
-								echo "<div id=\"votar_nota_".$Pergunta->getID()."_".$Disciplina->getID()."\" class=\"seu_voto\">Seu voto: <span id=\"span_nota_".$Pergunta->getID()."_".$Disciplina->getID()."\"></span><div id=\"nota_".$Pergunta->getID()."_".$Disciplina->getID()."\" class=\"nota_slider\"></div><a href=\"#\" id=\"votar_".$Pergunta->getID()."_".$Disciplina->getID()."\" class=\"link_votar\">Votar</a></div>";
-							elseif($pode == AvaliacaoPergunta::ERRO_JA_VOTOU)
-								echo "Voc&ecirc; j&aacute; votou nesta pergunta! Seu voto: ".$Pergunta->Meu_Voto($_Usuario, null, $Disciplina)."<br />";
+							if(($pode === true) || ($pode == AvaliacaoPergunta::ERRO_JA_VOTOU))
+								echo "Para votar, escolha o professor em <a href=\"".CONFIG_URL."avaliar/\">Avaliar Professores</a>.";
 							elseif($pode == AvaliacaoPergunta::ERRO_NAO_CURSOU)
 								echo "Voc&ecirc; n&atilde;o pode votar pois ainda n&atilde;o cursou esta Disciplina.";
 							elseif($pode == AvaliacaoPergunta::ERRO_NAO_ALUNO)

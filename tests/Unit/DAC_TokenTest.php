@@ -68,4 +68,26 @@ class DAC_TokenTest extends TestCase {
 		$this->assertSame(array(false, 0, 0), DAC_Token::Validar(123456));
 		$this->assertSame(array(false, 0, 0), DAC_Token::Validar(null));
 	}
+
+	public function testValidarRejeitaHorarioFuturo() {
+		$token = DAC_Token::Gerar(time() + DAC_Token::TOLERANCIA_RELOGIO + 60, 123456, 'A', true);
+		$this->assertSame(array(false, 0, 0), DAC_Token::Validar($token));
+	}
+
+	public function testValidarToleraRelogioDaDACAdiantado() {
+		$token = DAC_Token::Gerar(time() + 60, 123456, 'A', true);
+		$this->assertSame(array(true, 123456, 'A'), DAC_Token::Validar($token));
+	}
+
+	public function testValidarRejeitaHorarioOuMatriculaNaoNumericos() {
+		$token = DAC_Token::Gerar(time(), 123456, 'A', true);
+		// intval() ignora o espaco, entao isto valeria como o mesmo token
+		$this->assertSame(array(false, 0, 0), DAC_Token::Validar(substr($token, 0, 50).' '.substr($token, 51)));
+	}
+
+	public function testHashIgnoraSobraEMaiusculas() {
+		$token = DAC_Token::Gerar(time(), 123456, 'A', true);
+		$this->assertSame(substr($token, 0, 40), DAC_Token::Hash($token));
+		$this->assertSame(substr($token, 0, 40), DAC_Token::Hash(strtoupper($token).'x'));
+	}
 }

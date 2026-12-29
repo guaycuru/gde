@@ -4,7 +4,7 @@ namespace GDE;
 
 ob_start();
 
-define('REVISION', '20210919');
+define('REVISION', '20261223');
 
 // Composer Autoload
 require_once(__DIR__.'/../vendor/autoload.php');

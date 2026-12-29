@@ -73,12 +73,13 @@ if($_POST['a'] == 'n') { // Nova Opcao
 			$Ret = $Planejado->Adicionar_Oferecimento($Oferecimento, $Arvore, true);
 			if($Ret['ok'] !== false) {
 				// Preciso recalcular a Arvore para atualizar a integralizacao
-				$_Usuario->Adicionar_Oferecimentos(array($Oferecimento));
+				// com a lista atual do planejado: se trocou de turma, a antiga ja saiu dela
+				$_Usuario->Substituir_Oferecimentos($Planejado->getOferecimentos(), $Planejado->getPeriodo()->getID());
 				$Arvore = new Arvore($_Usuario, false, $Planejado->getPeriodo());
 				if($Arvore->getErro() === true)
 					die(json_encode(false));
 				$Ret['Arvore'] = $Arvore->Dados(array(
-					$Oferecimento->getSigla(true) => $Arvore->getTipo($Oferecimento->getSigla(), false)
+					$Oferecimento->getDisciplina()->getId() => $Arvore->getTipo($Oferecimento->getSigla(), false)
 				));
 			}
 		}

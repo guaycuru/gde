@@ -158,6 +158,23 @@ var PlanejadorLiBinds = {
 		$(document).click(); // Fecho o menu
 	}
 };
+// Se alguma turma ja adicionada ocupa um horario desta
+var PlanejadorTemConflito = function(O) {
+	var conflito = false;
+	$.each(O.horarios, function(i, h) {
+		$.each(Horarios[h].Oferecimentos, function(j, P) {
+			if((P.id != O.id) && (!PlanejadorPodeQuinzenais(O, P)))
+				conflito = true;
+		});
+	});
+	return conflito;
+};
+// Libera a turma, se nada mais a impede
+var PlanejadorLiberar = function(O) {
+	O.possivel = ((!O.fechado) && (O.Disciplina.pode !== false) && (!PlanejadorTemConflito(O)));
+	O.eventSources.textColor = (O.possivel) ? '#000000' : '#FFFFFF';
+	O.eventSources.backgroundColor = (O.possivel) ? O.Disciplina.cor : '#000000';
+};
 var PlanejadorProcessarConflitos = function(O, P) {
 	// Este ja foi adicionado ou marcado ou eh da mesma disciplina ou eh quinzenal
 	if((P.adicionado) || (!P.possivel) || (P.id == O.id) || (PlanejadorPodeQuinzenais(O, P)))
@@ -171,15 +188,16 @@ var PlanejadorProcessarOferecimentos = function(Oferecimentos, atualizar_conflit
 	var Adicionar = [];
 	$.each(Oferecimentos, function(indice, Dados) {
 		PlanejadorAdicionarDisciplina(Dados.Disciplina);
-		if(Dados.Disciplina.tem == false) {
-			if(Dados.Disciplina.pode)
-				var tmp = '<li>Esta Disciplina n&atilde;o ser&aacute; oferecida<br />em '+periodo_nome+'.</li>';
-			else if(Dados.Disciplina.obs == 'ja_cursou')
-				var tmp = '<li>Voc&ecirc; j&aacute; cursou esta Disciplina.</li>';
+		var tmp = '';
+		if(!Dados.Disciplina.pode) {
+			if(Dados.Disciplina.obs == 'ja_cursou')
+				tmp = '<li>Voc&ecirc; j&aacute; cursou esta Disciplina.</li>';
 			else
-				var tmp = '<li>Voc&ecirc; n&atilde;o poder&aacute; cursar esta Disciplina<br />em '+periodo_nome+', pois n&atilde;o cursou um ou mais de seus pr&eacute;-requisitos.</li>';
-			$("#menu_"+Dados.Disciplina.id+" ul").append(tmp);
-		} else {
+				tmp = '<li>Voc&ecirc; n&atilde;o poder&aacute; cursar esta Disciplina<br />em '+periodo_nome+', pois n&atilde;o cursou um ou mais de seus pr&eacute;-requisitos.</li>';
+		} else if(Dados.Disciplina.tem == false)
+			tmp = '<li>Esta Disciplina n&atilde;o ser&aacute; oferecida<br />em '+periodo_nome+'.</li>';
+		$("#menu_"+Dados.Disciplina.id+" ul").append(tmp);
+		if(Dados.Disciplina.tem) {
 			$.each(Dados.Oferecimentos, function(i, O) {
 				if(O.fechado)
 					O.li = '<a href="#" class="oferecimento_'+O.id+' pso_fechado">'+O.link+' FECHADO!</a>';
@@ -297,16 +315,15 @@ var PlanejadorRemoverOferecimento = function(Oferecimento, sources, salvar, auto
 	if(sources) // Tambem tenho que remover os eventos
 		calendario.fullCalendar('removeEventSource', Oferecimento.eventSources);
 	$.each(Oferecimento.horarios, function(i, h) { // Para cada horario deste oferecimento
-		Horarios[h].ocupado = false;
-		for(o in Horarios[h].Oferecimentos) // Remove este oferecimento deste horario
-			if(Horarios[h].Oferecimentos[o].id == Oferecimento.id)
-				Horarios[h].Oferecimentos.splice(i, 1);
-		$.each(Horarios[h].Possiveis, function(j, P) { // Des-impossibilito todos os possiveis
-			if(P.possivel)
-				return true;
-			P.possivel = true;
-			P.eventSources.textColor = '#000000';
-			P.eventSources.backgroundColor = P.Disciplina.cor;
+		Horarios[h].Oferecimentos = $.grep(Horarios[h].Oferecimentos, function(O) { // Remove este oferecimento deste horario
+			return (O.id != Oferecimento.id);
+		});
+		Horarios[h].ocupado = (Horarios[h].Oferecimentos.length > 0);
+	});
+	$.each(Oferecimento.horarios, function(i, h) { // So depois de sair de todos os horarios eh que da pra saber quem ficou livre
+		$.each(Horarios[h].Possiveis, function(j, P) {
+			if((!P.possivel) && (!P.adicionado))
+				PlanejadorLiberar(P);
 		});
 	});
 	$("#matricula_"+Oferecimento.id).remove();
@@ -315,9 +332,7 @@ var PlanejadorRemoverOferecimento = function(Oferecimento, sources, salvar, auto
 	if(automatico === false)
 		$("#disciplina_"+Oferecimento.Disciplina.id).removeClass('psd_adicionada');
 	Oferecimento.adicionado = false;
-	Oferecimento.possivel = true;
-	Oferecimento.eventSources.textColor = '#000000';
-	Oferecimento.eventSources.backgroundColor = Oferecimento.Disciplina.cor;
+	PlanejadorLiberar(Oferecimento);
 };
 var PlanejadorProcessarArvore = function(Arvore) {
 	$("#planejador_cp").html(Arvore.cp);

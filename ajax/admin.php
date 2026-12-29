@@ -16,8 +16,8 @@ if(isset($_POST['info'])) {
 	if(Dado::Atualizar($periodo) === false)
 		Base::Error_JSON('Falha ao atualizar dados.');
 	if($_POST['curss'] == 1) { // Cursacoes e Reprovacoes
-		Base::_EM()->getConnection()->executeUpdate("UPDATE gde_disciplinas AS D JOIN (SELECT SUM(A.conta) AS conta, A.id_disciplina FROM (SELECT COUNT(*) AS conta, O.id_disciplina FROM gde_r_alunos_oferecimentos AS AO JOIN gde_oferecimentos AS O ON (O.id_oferecimento = AO.id_oferecimento) WHERE O.id_periodo < ? GROUP BY AO.ra, O.id_disciplina) AS A GROUP BY A.id_disciplina) AS S SET D.cursacoes = S.conta WHERE D.sigla = S.id_disciplina", array($periodo));
-		Base::_EM()->getConnection()->executeUpdate("UPDATE gde_disciplinas AS D JOIN (SELECT SUM(A.conta) AS conta, A.id_disciplina FROM (SELECT COUNT(*)-1 AS conta, O.id_disciplina FROM gde_r_alunos_oferecimentos AS AO JOIN gde_oferecimentos AS O ON (O.id_oferecimento = AO.id_oferecimento) GROUP BY AO.ra, O.id_disciplina HAVING COUNT(*) > 1) AS A GROUP BY A.id_disciplina) AS S SET D.reprovacoes = S.conta WHERE D.sigla = S.id_disciplina");
+		Base::_EM()->getConnection()->executeUpdate("UPDATE gde_disciplinas AS D JOIN (SELECT SUM(A.conta) AS conta, A.id_disciplina FROM (SELECT COUNT(*) AS conta, O.id_disciplina FROM gde_r_alunos_oferecimentos AS AO JOIN gde_oferecimentos AS O ON (O.id_oferecimento = AO.id_oferecimento) WHERE O.id_periodo < ? GROUP BY AO.ra, O.id_disciplina) AS A GROUP BY A.id_disciplina) AS S SET D.cursacoes = S.conta WHERE D.id_disciplina = S.id_disciplina", array($periodo));
+		Base::_EM()->getConnection()->executeUpdate("UPDATE gde_disciplinas AS D JOIN (SELECT SUM(A.conta) AS conta, A.id_disciplina FROM (SELECT COUNT(*)-1 AS conta, O.id_disciplina FROM gde_r_alunos_oferecimentos AS AO JOIN gde_oferecimentos AS O ON (O.id_oferecimento = AO.id_oferecimento) GROUP BY AO.ra, O.id_disciplina HAVING COUNT(*) > 1) AS A GROUP BY A.id_disciplina) AS S SET D.reprovacoes = S.conta WHERE D.id_disciplina = S.id_disciplina");
 	}
 	if($_POST['ranks'] == 1)
 		AvaliacaoRanking::Atualizar();

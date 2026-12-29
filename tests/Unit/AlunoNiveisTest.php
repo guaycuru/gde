@@ -79,4 +79,14 @@ class AlunoNiveisTest extends TestCase {
 
 		$this->assertSame('Z', $A->getNivel(true));
 	}
+
+	// O valor vem da URL e e impresso na pagina: n[]=<script> passava inteiro
+	public function testNivelHorarioSoDevolveGraduacaoOuPos() {
+		$this->assertSame('P', Aluno::Nivel_Horario('P'));
+		$this->assertSame('G', Aluno::Nivel_Horario('G'));
+		$this->assertSame('G', Aluno::Nivel_Horario(null));
+		$this->assertSame('G', Aluno::Nivel_Horario(''));
+		$this->assertSame('G', Aluno::Nivel_Horario('"><script>'));
+		$this->assertSame('G', Aluno::Nivel_Horario(array('"><script>alert(1)</script>')));
+	}
 }

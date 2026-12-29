@@ -18,7 +18,7 @@ if(($_POST['tp'] == Acontecimento::TIPO_USUARIO_STATUS) || ($_POST['tp'] == Acon
 			$Acontecimento->setOrigem($_Usuario);
 			if(!empty($_POST['i'])) {
 				$Destino = Usuario::Load($_POST['i']);
-				if($Destino->getID() == null)
+				if(($Destino->getID() == null) || ($Destino->getAtivo(false) === false))
 					Base::Error_JSON("0");
 				$Acontecimento->setDestino($Destino);
 			} else

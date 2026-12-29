@@ -8,11 +8,11 @@ define('NO_REDIRECT', true);
 
 require_once('../common/common.inc.php');
 
-$por_pagina = (isset($_GET['pp'])) ? intval($_GET['pp']) : 10;
+$por_pagina = (isset($_GET['pp'])) ? max(1, min(50, intval($_GET['pp']))) : 10;
 $start = (isset($_GET['st'])) ? intval($_GET['st']) : 0;
 $maior_que = (isset($_GET['nvs'])) ? intval($_GET['ultimo']) : false;
 if(isset($_GET['nvs']))
-	$por_pagina = '-1';
+	$por_pagina = 50;
 
 if(empty($_GET['i'])) {
 	$home = $meu = true;
@@ -36,13 +36,14 @@ if(empty($_GET['i'])) {
 	$mensagens = $minhas = $todas_respostas = true;
 	$amizades = $amigos = $gde = false;
 	$Usr = Usuario::Load($_GET['i']);
-	if($Usr->getID() == null)
+	if(($Usr->getID() == null) || ($Usr->getAtivo(false) === false))
 		exit();
 }
 // Um Acontecimento especifico...
 if(!empty($_GET['o'])) {
 	$todas_respostas = true;
-	$Acontecimentos = array(Acontecimento::Load($_GET['o']));
+	$Acontece = Acontecimento::Load($_GET['o']);
+	$Acontecimentos = ($Acontece->getID() != null) ? array($Acontece) : array();
 } else
 	$Acontecimentos = Acontecimento::Listar($Usr, $por_pagina, $start, $maior_que, $mensagens, $minhas, $amizades, $amigos, $gde);
 
@@ -54,8 +55,10 @@ if(isset($_GET['mais'])) // Gambiarra pro find do jQuery funcionar
 if(count($Acontecimentos) > 0)
 	echo '<div id="atualizacao_maior_id" style="display:none;">'.Acontecimento::Ultimo_ID().'</div>';
 
+$_Usuario->Carregar_Amigos(); // Cada item e cada resposta pergunta pelo apelido do autor
+$Respostas_De = Acontecimento::Respostas_De($Acontecimentos, ($todas_respostas) ? null : $Usr);
 foreach($Acontecimentos as $Acontece) {
-	$Respostas  = $Acontece->Listar_Respostas(($todas_respostas) ? null : $Usr);
+	$Respostas = $Respostas_De[$Acontece->getID()];
 ?>
 <div class="atualizacao<?php if(($maior_id > -1) && ($Acontece->getID() > $maior_id)) echo " atualizacao_nova"; if(isset($_GET['nvs'])) echo " atualizacao_nova_escondida"; ?>" id="<?php if(isset($_GET['nvs'])) echo "nova_"; ?>atualizacao_<?= $Acontece->getID(); ?>"<?php if(isset($_GET['nvs'])) echo " style=\"display: none;\""; ?>>
 	<div class="atualizacao_foto">

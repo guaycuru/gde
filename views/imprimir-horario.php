@@ -10,7 +10,7 @@ require_once('../common/common.inc.php');
 
 $ra = intval($_GET['ra']);
 $p = (isset($_GET['p'])) ? intval($_GET['p']) : null;
-$n = (isset($_GET['n'])) ? $_GET['n'][0] : 'G';
+$n = Aluno::Nivel_Horario($_GET['n'] ?? null);
 
 ?>
 <html>

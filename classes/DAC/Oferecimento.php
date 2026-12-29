@@ -178,6 +178,15 @@ class Oferecimento extends Base {
 				$dirty = true;
 			}
 
+			// Creditos do catalogo desta turma: $this->disciplina e a versao
+			// da disciplina no ACATDISC dela, nao a do GDE
+			$creditos = $this->disciplina->getCreditos(false);
+			$creditos = ($creditos !== null) ? intval($creditos) : null;
+			if($Oferecimento->getCreditos_Turma() !== $creditos) {
+				$Oferecimento->setCreditos($creditos);
+				$dirty = true;
+			}
+
 			$this->_dado_gde = $Oferecimento;
 		}
 		return $this->_dado_gde;

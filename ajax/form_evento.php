@@ -9,6 +9,8 @@ define('NO_REDIRECT', true);
 require_once('../common/common.inc.php');
 
 $Evento = (!empty($_POST['id'])) ? Evento::Load($_POST['id']) : new Evento();
+if($Evento->Pode_Ver($_Usuario) === false)
+	die('Acesso negado!');
 
 $tipos = "";
 foreach(Evento::Listar_Tipos() as $i => $tipo) {

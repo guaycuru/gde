@@ -39,6 +39,17 @@ if($_Usuario->getAluno(false) === null)
 	echo "<strong>Erro:</strong> Apenas Alunos podem avaliar Professores!<br />";
 else {
 	$Perguntas = AvaliacaoPergunta::Listar('t');
+	$Perguntas_Professor = AvaliacaoPergunta::Listar('p');
+	// Historico, votos e medias de uma vez: a pagina tem varias perguntas por professor e disciplina
+	$_Usuario->getAluno()->Carregar_Oferecimentos();
+	$_Usuario->getAvaliacao_Respostas()->toArray();
+	$ids_professores = $ids_disciplinas = array();
+	foreach($_Usuario->getAluno()->getOferecimentos() as $Oferecimento) {
+		$ids_disciplinas[$Oferecimento->getDisciplina()->getID()] = $Oferecimento->getDisciplina()->getID();
+		foreach($Oferecimento->getProfessores(false) as $Professor)
+			$ids_professores[$Professor->getID()] = $Professor->getID();
+	}
+	AvaliacaoPergunta::Carregar_Medias(array_merge($Perguntas, $Perguntas_Professor), $ids_professores, $ids_disciplinas);
 	?>
 	Aqui est&atilde;o listados todos os professores com os quais voc&ecirc; j&aacute; cursou alguma Disciplina (desde 2007).<br /><br />
 	<div id="accordionWrapper" class="gde_jquery_ui">
@@ -84,7 +95,7 @@ else {
 														echo " - Ranking: <strong>".$Pergunta->Ranking($Professor, $Disciplina)."/".$Pergunta->Max_Ranking($Disciplina)."</strong><div id=\"fixo_".$Pergunta->getID()."_".$Professor->getID()."_".$id_disciplina."\" class=\"nota_slider_fixo\"></div>";
 													echo "<br />";
 												}
-												$pode = $Pergunta->Pode_Votar($_Usuario, $Professor, $Disciplina);
+												$pode = $Pergunta->Pode_Votar($_Usuario, $Professor, $Disciplina, true);
 
 												if($pode === true)
 													echo "<div id=\"votar_nota_".$Pergunta->getID()."_".$Professor->getID()."_".$id_disciplina."\" class=\"seu_voto\">Seu voto: <span id=\"span_nota_".$Pergunta->getID()."_".$Professor->getID()."_".$id_disciplina."\"></span><div id=\"nota_".$Pergunta->getID()."_".$Professor->getID()."_".$id_disciplina."\" class=\"nota_slider\"></div><a href=\"#\" id=\"votar_".$Pergunta->getID()."_".$Professor->getID()."_".$id_disciplina."\" class=\"link_votar\">Votar</a></div>";
@@ -106,20 +117,20 @@ else {
 									<div class="gde_jquery_ui">
 										<h2>Como Professor(a)</h2>
 										<?php
-										foreach(AvaliacaoPergunta::Listar('p') as $Pergunta) {
+										foreach($Perguntas_Professor as $Pergunta) {
 											$Media = $Pergunta->getMedia($Professor->getID());
 											echo "<strong>Pergunta: ".$Pergunta->getPergunta()."</strong><br />";
 											if($Media['v'] < CONFIG_AVALIACAO_MINIMO)
 												echo "Ainda n&atilde;o foi atingido o n&uacute;mero m&iacute;nimo de votos.<br /><br />";
 											else
 												echo "Pontua&ccedil;&atilde;o: <span id=\"span_fixo_".$Pergunta->getID()."_".$Professor->getID()."_".$p."\" style=\"font-weight: bold;\">".number_format($Media['w'], 2, ',', '.')."</span> (".$Media['v']." votos)<br />";
-											$pode = $Pergunta->Pode_Votar($_Usuario, $Professor, null);
+											$pode = $Pergunta->Pode_Votar($_Usuario, $Professor, null, true);
 											if($pode === true)
 												echo (isset($professores[$Professor->getID()])) ? "Esta pergunta j&aacute; foi exibida acima." : "<div id=\"votar_nota_".$Pergunta->getID()."_".$Professor->getID()."\" class=\"seu_voto\">Seu voto: <span id=\"span_nota_".$Pergunta->getID()."_".$Professor->getID()."\"></span><div id=\"nota_".$Pergunta->getID()."_".$Professor->getID()."\" class=\"nota_slider\"></div><a href=\"#\" id=\"votar_".$Pergunta->getID()."_".$Professor->getID()."\" class=\"link_votar\">Votar</a></div>";
 											elseif($pode == AvaliacaoPergunta::ERRO_JA_VOTOU)
 												echo "Voc&ecirc; j&aacute; votou nesta pergunta! Seu voto: ".$Pergunta->Meu_Voto($_Usuario, $Professor)."<br />";
 											elseif($pode == AvaliacaoPergunta::ERRO_NAO_CURSOU)
-												echo "Voc&ecirc; n&atilde;o pode votar pois ainda n&atilde;o cursou nenhuma Disciplina com ".$Professor->getNome().".";
+												echo "Voc&ecirc; n&atilde;o pode votar pois ainda n&atilde;o cursou nenhuma Disciplina com ".$Professor->getNome(true).".";
 											echo "<br /><br />";
 										}
 										?>

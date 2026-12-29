@@ -56,7 +56,7 @@ foreach($niveis_pos as $c => $d)
 $Cursos = Curso::Listar(array('G', 'T'), "curso ASC");
 $lista_cursos = "<option value=\"-1\">Indiferente</option>";
 foreach($Cursos as $Curso)
-	$lista_cursos .= "<option value=\"".$Curso->getID()."\"".(((isset($_GET['curso'])) && ($_GET['curso'] == $Curso->getID()))?" selected=\"selected\"":null).">".$Curso->getNome(true)." (".$Curso->getNumero(true).")</option>";
+	$lista_cursos .= "<option value=\"".$Curso->getID()."\" data-numero=\"".$Curso->getNumero(true)."\"".(((isset($_GET['curso'])) && ($_GET['curso'] == $Curso->getID()))?" selected=\"selected\"":null).">".$Curso->getNome(true)." (".$Curso->getNumero(true).")</option>";
 
 $Cursos_Pos = Curso::Listar(array('M', 'D'), "curso ASC");
 $lista_cursos_pos = "<option value=\"-1\">Indiferente</option>";
@@ -114,7 +114,7 @@ foreach(Usuario::Listar_Estados_Civis() as $n => $e)
 	var buscar = <?= ($buscar) ? 'true' : 'false'; ?>;
 	atualiza_modalidades = function() {
 		$('#select_modalidade').addClass("ac_loading");
-		$('#select_modalidade').load('<?= CONFIG_URL; ?>ajax/modalidades.php?c='+$('#aluno_curso').val()+'&s=<?= (isset($_GET['modalidade']))?rawurlencode($_GET['modalidade']):null; ?>&o=0', {}, function(){$('#select_modalidade').removeClass("ac_loading");});
+		$('#select_modalidade').load('<?= CONFIG_URL; ?>ajax/modalidades.php?c='+($('#aluno_curso option:selected').attr('data-numero') || '')+'&s=<?= (isset($_GET['modalidade']))?rawurlencode($_GET['modalidade']):null; ?>&o=0', {}, function(){$('#select_modalidade').removeClass("ac_loading");});
 	};
 	atualiza_turmas = function(numero, sigla, turma) {
 		if(sigla == "")

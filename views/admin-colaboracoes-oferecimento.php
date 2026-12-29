@@ -69,11 +69,11 @@ $(document).ready(function(){
 		<table cellspacing="0" class="tabela_bonyta_branca">
 			<tr>
 				<td width="20%"><strong>Oferecimento:</strong></td>
-				<td><a href="<?= CONFIG_URL; ?>oferecimento/<?= $Colaboracao->getOferecimento()->getID(); ?>" target="_blank"><?= $Colaboracao->getOferecimento()->getDisciplina()->getSigla().$Colaboracao->getOferecimento()->getTurma()." - ".$Colaboracao->getOferecimento()->getPeriodo()->getNome(); ?></a></td>
+				<td><a href="<?= CONFIG_URL; ?>oferecimento/<?= $Colaboracao->getOferecimento()->getID(); ?>" target="_blank"><?= $Colaboracao->getOferecimento()->getDisciplina()->getSigla(true).$Colaboracao->getOferecimento()->getTurma(true)." - ".$Colaboracao->getOferecimento()->getPeriodo()->getNome(true); ?></a></td>
 			</tr>
 			<tr>
 				<td width="20%"><strong>Usuario Colaborador:</strong></td>
-				<td><?= $Colaboracao->getUsuario()->getNome_Completo(); ?></td>
+				<td><?= $Colaboracao->getUsuario(true)->getNome_Completo(true); ?></td>
 			</tr>
 			<tr>
 				<td width="20%"><strong>Campo:</strong></td>

@@ -112,15 +112,77 @@ class Professor extends Base {
 	}
 
 	/**
-	 * @param $nome
+	 * Nome_Unico
+	 *
+	 * Acha o registro sem dono de quem tem exatamente este nome. Um nome contido no
+	 * de outra pessoa nao serve: "Jose Silva" ficava com o registro da "Maria Jose
+	 * da Silva".
+	 *
+	 * @param string $nome
 	 * @return Professor|false
 	 * @throws \Doctrine\ORM\Query\QueryException
 	 */
 	public static function Nome_Unico($nome) {
-		$Professores = self::Por_Nome($nome);
-		if(count($Professores) != 1)
-			return false;
+		$Professores = self::_EM()
+			->createQuery('SELECT P FROM '.static::class.' P WHERE P.nome = ?1 AND P.matricula IS NULL')
+			->setParameter(1, trim($nome))
+			->setMaxResults(2)
+			->getResult();
+		return (count($Professores) == 1) ? $Professores[0] : false;
+	}
+
+	/**
+	 * Sem_Matricula_DAC
+	 *
+	 * Acha o registro antigo, anterior a sincronizacao com a DAC, de quem tem este
+	 * nome. Um nome so parecido, ou de mais de uma pessoa, nao serve: a docente
+	 * nova ficaria com o historico, as avaliacoes e a conta da outra.
+	 *
+	 * @param string $nome Comparado sem diferenciar acentos e maiusculas (collation da coluna)
+	 * @return Professor|null
+	 */
+	public static function Sem_Matricula_DAC($nome) {
+		$nome = trim((string)$nome);
+		if($nome === '')
+			return null;
+		$Professores = self::_EM()
+			->createQuery('SELECT P FROM '.static::class.' P WHERE P.nome = ?1 AND P.matricula_dac IS NULL')
+			->setParameter(1, $nome)
+			->setMaxResults(2)
+			->getResult();
+		// Um homonimo pode ter acabado de ficar com ele, sem ter sido gravado ainda
+		if((count($Professores) != 1) || ($Professores[0]->getMatricula_Dac(false) !== null))
+			return null;
 		return $Professores[0];
+	}
+
+	/**
+	 * Autocompletar
+	 *
+	 * @param string $q Parte do nome
+	 * @param int $limite
+	 * @param int $total Preenchido com o total de encontrados
+	 * @return array[] Cada item com id, nome e instituto (null se for desconhecido), sem escape
+	 */
+	public static function Autocompletar($q, $limite, &$total = 0) {
+		$param = array('q' => '%'.str_replace(' ', '%', addcslashes($q, '%_\\')).'%');
+		$total = intval(self::_EM()
+			->createQuery('SELECT COUNT(P.id_professor) FROM '.static::class.' P WHERE P.nome LIKE :q')
+			->setParameters($param)
+			->getSingleScalarResult());
+		$lista = array();
+		$linhas = self::_EM()
+			->createQuery('SELECT P.id_professor AS id, P.nome AS nome, I.sigla AS sigla, I.nome AS instituto FROM '.static::class.' P LEFT JOIN P.instituto I WHERE P.nome LIKE :q ORDER BY P.nome ASC')
+			->setParameters($param)
+			->setMaxResults($limite)
+			->getScalarResult();
+		foreach($linhas as $linha)
+			$lista[] = array(
+				'id' => intval($linha['id']),
+				'nome' => $linha['nome'],
+				'instituto' => ($linha['sigla'] === null) ? null : $linha['sigla'].' - '.$linha['instituto']
+			);
+		return $lista;
 	}
 
 	// Metodo que passa no cheap check do ProxyGenerator

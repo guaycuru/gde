@@ -119,12 +119,51 @@ class Evento extends Base {
 	 */
 	public static function Listar_Por_Usuario_Datas(Usuario $Usuario, \DateTime $Inicio, \DateTime $Fim) {
 		$dql = "SELECT E FROM ".static::class." E ".
-			"WHERE (E.usuario = :usuario OR E.usuario IS NULL) AND E.data_inicio <= :fim AND E.data_fim >= :inicio";
+			"WHERE (E.usuario = :usuario OR E.usuario IS NULL) AND E.data_inicio <= :fim AND COALESCE(E.data_fim, E.data_inicio) >= :inicio";
 		$query = self::_EM()->createQuery($dql)
 			->setParameter('usuario', $Usuario)
 			->setParameter('inicio', $Inicio)
 			->setParameter('fim', $Fim);
 		return $query->getResult();
+	}
+
+	/**
+	 * Pode_Ver
+	 *
+	 * Eventos sem usuario sao globais (feriados etc), os demais sao particulares
+	 *
+	 * @param Usuario $Usuario
+	 * @return bool
+	 */
+	public function Pode_Ver(Usuario $Usuario) {
+		if(($this->getID() == null) || ($this->getUsuario(false) === null))
+			return true;
+		return ($this->getUsuario()->getID() == $Usuario->getID());
+	}
+
+	/**
+	 * Intervalo
+	 *
+	 * Interpreta as datas enviadas pelo calendario ao mover ou redimensionar um
+	 * evento, em 'Y-m-d H:i'. O fim vem vazio quando o evento nao tem fim
+	 * proprio (dia inteiro), e nesse caso vale o inicio: gravar NULL deixaria o
+	 * evento fora da listagem.
+	 *
+	 * @param mixed $inicio
+	 * @param mixed $fim
+	 * @return \DateTime[]|false array(Inicio, Fim), ou false se alguma for invalida
+	 */
+	public static function Intervalo($inicio, $fim) {
+		$Inicio = (is_string($inicio)) ? \DateTime::createFromFormat('Y-m-d H:i', $inicio) : false;
+		// O PHP aceita 2026-02-30 e devolve 02/03, por isso a comparacao
+		if(($Inicio === false) || ($Inicio->format('Y-m-d H:i') !== $inicio))
+			return false;
+		if(($fim === null) || ($fim === ''))
+			return array($Inicio, clone $Inicio);
+		$Fim = (is_string($fim)) ? \DateTime::createFromFormat('Y-m-d H:i', $fim) : false;
+		if(($Fim === false) || ($Fim->format('Y-m-d H:i') !== $fim))
+			return false;
+		return array($Inicio, $Fim);
 	}
 
 	/**

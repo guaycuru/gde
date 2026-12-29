@@ -32,7 +32,7 @@ if($Usuario !== null) {
 		<script type="text/javascript">
 			// <![CDATA[
 			$(document).ready(function(){
-				$.guaycuru.tooltip("TT_senha", "Senha:", "<ul><li>A senha n&atilde;o precisa ser a mesma da DAC, e ser&aacute; usada para acessar o GDE pelo endere&ccedil;o http://gde.guaycuru.net</li></ul>", {});
+				$.guaycuru.tooltip("TT_senha", "Senha:", "<ul><li>A senha n&atilde;o precisa ser a mesma da DAC, e ser&aacute; usada para acessar o GDE pelo endere&ccedil;o http://gde.guaycuru.net</li><li>No m&iacute;nimo <?= Usuario::SENHA_TAM_MIN; ?> caracteres.</li></ul>", {});
 			});
 			// ]]>
 		</script>
@@ -125,43 +125,47 @@ if($Usuario !== null) {
 	<script type="text/javascript">
 		// <![CDATA[
 		$(document).ready(function(){
-			$.guaycuru.tooltip("TT_login", "Login:", "<ul><li>No m&iacute;nimo 3 e no m&aacute;ximo 16 caracteres.</li><li>Use apenas letras, n&uacute;meros e '_'.</li></ul>", {});
-			$.guaycuru.tooltip("TT_senha", "Senha:", "<ul><li>A senha n&atilde;o precisa ser a mesma da DAC, e ser&aacute; usada para acessar o GDE pelo endere&ccedil;o http://gde.guaycuru.net</li></ul>", {});
+			$.guaycuru.tooltip("TT_login", "Login:", "<ul><li>No m&iacute;nimo 3 e no m&aacute;ximo 16 caracteres.</li><li>Use apenas letras sem acento, n&uacute;meros, ponto, h&iacute;fen e '_'.</li></ul>", {});
+			$.guaycuru.tooltip("TT_senha", "Senha:", "<ul><li>A senha n&atilde;o precisa ser a mesma da DAC, e ser&aacute; usada para acessar o GDE pelo endere&ccedil;o http://gde.guaycuru.net</li><li>No m&iacute;nimo <?= Usuario::SENHA_TAM_MIN; ?> caracteres.</li></ul>", {});
 			$.guaycuru.tooltip("TT_email", "Email:", "<ul><li>Use seu email principal, n&atilde;o o da DAC</li></ul>", {});
 			<?php if($tipo == 'A') { ?>
 			$.guaycuru.tooltip("TT_catalogo", "Cat&aacute;logo:", "<ul><li>O cat&aacute;logo no qual voc&ecirc; est&aacute; matriculado.</li><li>Geralmente &eacute; o mesmo do seu ano de ingresso.</li></ul>", {});
 			$.guaycuru.tooltip("TT_ingresso", "Ingresso:", "<ul><li>O ano no qual voc&ecirc; ingressou na Unicamp.</li></ul>", {});
 			$('#curso').change(atualiza_modalidades);
 			atualiza_modalidades();
+			<?php } else { ?>
+			$.guaycuru.tooltip("TT_nome_professor", "Nome Completo:", "<ul><li>Selecione seu nome da lista.</li><li>Se ele n&atilde;o aparecer, digite-o por completo.</li></ul>", {});
+			$("#professor").Autocompletar({
+				json: '<?= CONFIG_URL; ?>ajax/professores.php',
+				data: {token: $("#token").val()},
+				delay: 100,
+				idField: 'id',
+				valField: 'nome',
+				labelField: 'label',
+				hiddenField: 'id_professor',
+				highlight: true,
+				instantaneo: true,
+				obrigatorio: false,
+				maxHeight: '360px',
+				change: function(event, ui) {
+					// Digitou outro nome depois de escolher um da lista
+					if(!ui.item)
+						$("#id_professor").val('0');
+				},
+				select: function(event, ui) {
+					var nome = ui.item.value;
+					$("#nome").val(nome.substr(0, nome.indexOf(' ')));
+					$("#sobrenome").val(nome.substr(nome.indexOf(' ')+1));
+				},
+				create: function(event, ui) { $("ul.ui-autocomplete").not("div.gde_jquery_ui > ul").wrap('<div class="gde_jquery_ui" />'); }
+			});
+			<?php } ?>
 		});
+		<?php if($tipo == 'A') { ?>
 		atualiza_modalidades = function() {
 			$('#select_modalidade').addClass("ac_loading");
 			$('#select_modalidade').load('<?= CONFIG_URL; ?>ajax/modalidades.php?c='+$('#curso').val()+'&s=<?= $Aluno->getModalidade(true); ?>&o=1', {}, function(){$('#select_modalidade').removeClass("ac_loading");});
 		};
-		<?php } else { ?>
-		$("#tr_nome").hide();
-		$("#tr_sobrenome").hide();
-		$.guaycuru.tooltip("TT_nome_professor", "Nome Completo:", "<ul><li>Selecione seu nome da lista.</li></ul>", {});
-		$("#professor").Autocompletar({
-			json: '<?= CONFIG_URL; ?>ajax/professores.php',
-			data: {token: $("#token").val()},
-			delay: 100,
-			idField: 'id',
-			valField: 'nome',
-			hiddenField: 'id_professor',
-			highlight: true,
-			instantaneo: true,
-			obrigatorio: false,
-			maxHeight: '360px',
-			select: function(event, ui) {
-				var nome = ui.item.value;
-				$("#sobrenome").val(nome.substr(nome.indexOf(' ')+1));
-				$("#tr_sobrenome").show();
-				$("#nome").val(nome.substr(0, nome.indexOf(' ')));
-				$("#tr_nome").show();
-			},
-			create: function(event, ui) { $("ul.ui-autocomplete").not("div.gde_jquery_ui > ul").wrap('<div class="gde_jquery_ui" />'); }
-		});
 		<?php } ?>
 		// ]]>
 	</script>

@@ -18,6 +18,16 @@ define('CONFIG_DB_NAME', 'gde');
 define('CONFIG_FTS_ENABLED', false);
 define('CONFIG_DB_LOGGER', false);
 
+// Banco institucional da DAC (somente leitura), usado pelos crons dac_*.php e
+// por GDE\IntegralizacaoDAC. Sem acesso a ele, deixe assim: a conexao so e
+// aberta quando algo consulta a DAC.
+define('CONFIG_DAC_DB_DRIVER', 'pdo_mysql');
+define('CONFIG_DAC_DB_HOST', '127.0.0.1');
+define('CONFIG_DAC_DB_PORT', '');
+define('CONFIG_DAC_DB_USER', '');
+define('CONFIG_DAC_DB_PASS', '');
+define('CONFIG_DAC_DB_NAME', '');
+
 // Redis (cache) com a extensao php_redis
 define('CONFIG_REDIS_ENABLED', false);
 define('CONFIG_REDIS_HOST', '127.0.0.1');
@@ -37,6 +47,16 @@ define('CONFIG_ACESSSO_ATUALIZAR', 300);
 
 define('CONFIG_SALT', '');
 define('CONFIG_SALT_SENHA_ANTIGA', '');
+
+// Integracao com a DAC: vazio desativa o login por token e os monitores
+define('CONFIG_DAC_TOKEN_SALT', '');
+define('CONFIG_DAC_SKIP_MONITOR', true);
+define('CONFIG_DAC_MONITOR_URL', '');
+define('CONFIG_DAC_CALENDARIO_MONITOR_URL', '');
+define('CONFIG_DAC_CATALOGO_MONITOR_URL', '');
+
+// Endereco usado como From/Reply-To nos emails enviados pelo sistema
+define('CONFIG_MAIL_FROM', 'gde@guaycuru.net');
 
 // Nome do cookie de login
 define('CONFIG_COOKIE_NOME', 'gde_token');

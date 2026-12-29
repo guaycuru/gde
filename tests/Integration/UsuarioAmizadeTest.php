@@ -40,6 +40,7 @@ class UsuarioAmizadeTest extends IntegrationTestCase {
 		$U->setLogin($login);
 		$U->setNome($nome);
 		$U->setSobrenome($sobrenome);
+		$U->setAtivo(true);
 		$U->Save(false);
 		return $U;
 	}

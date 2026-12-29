@@ -102,7 +102,7 @@ class UsuarioAmigo extends Base {
 	public static function Listar_Aniversarios(Usuario $Usuario, \DateTime $Inicio, \DateTime $Fim) {
 		$sql = "SELECT UA.* FROM `gde_usuarios_amigos` AS UA ".
 			"INNER JOIN `gde_usuarios` AS A  ON (A.`id_usuario` = UA.`id_amigo`)".
-			"WHERE UA.`id_usuario` = :id_usuario AND UA.`ativo` = TRUE ".
+			"WHERE UA.`id_usuario` = :id_usuario AND UA.`ativo` = TRUE AND A.`ativo` = TRUE ".
 			"AND DATE_FORMAT(A.`data_nascimento`,'%m-%d') BETWEEN DATE_FORMAT(:inicio, '%m-%d') AND DATE_FORMAT(:fim, '%m-%d')";
 		$rsm = new ResultSetMappingBuilder(self::_EM());
 		$rsm->addRootEntityFromClassMetadata(static::class, 'UA');

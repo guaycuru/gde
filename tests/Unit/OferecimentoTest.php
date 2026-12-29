@@ -197,4 +197,30 @@ class OferecimentoTest extends TestCase {
 		$this->assertSame('2003-12-01T08:00:00-03:00', $eventos[0]['start']);
 		$this->assertSame('2003-12-03T08:00:00-03:00', $eventos[1]['start']);
 	}
+
+	public function testCreditosDaTurma() {
+		$D = new \GDE\Disciplina();
+		$D->setCreditos(2);
+		$O = new \GDE\Oferecimento();
+		$O->setDisciplina($D);
+		$O->setCreditos(4);
+		$this->assertSame(4, $O->getCreditos());
+		$this->assertSame(4, $O->getCreditos_Turma());
+		$this->assertSame('4', $O->getCreditos(true));
+	}
+
+	public function testCreditosDaTurmaAntigaUsaOsDaDisciplina() {
+		$D = new \GDE\Disciplina();
+		$D->setCreditos(2);
+		$O = new \GDE\Oferecimento();
+		$O->setDisciplina($D);
+		$this->assertNull($O->getCreditos_Turma());
+		$this->assertSame(2, $O->getCreditos());
+	}
+
+	public function testCreditosSemDisciplina() {
+		$O = new \GDE\Oferecimento();
+		$this->assertNull($O->getCreditos());
+		$this->assertSame(\GDE\Disciplina::CREDITOS_VAZIO, $O->getCreditos(true));
+	}
 }

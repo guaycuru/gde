@@ -215,4 +215,44 @@ class ArvoreAmostraTest extends AmostraTestCase {
 		$this->assertStringContainsString("id='Shape_4162'", $mapa, 'MC102');
 		$this->assertStringContainsString('Algoritmos e Programa', $mapa);
 	}
+
+	// -- creditos por catalogo ----------------------------------------------
+
+	/**
+	 * Disciplina cujos creditos mudam entre catalogos: a arvore usa os do
+	 * catalogo do aluno (2007), tanto no total do curriculo quanto no que ele
+	 * ja fez - os dois sobem juntos.
+	 */
+	public function testUsaOsCreditosDoCatalogoDoAluno() {
+		$c = Base::_EM()->getConnection();
+		$creditos = intval($c->fetchOne("SELECT creditos FROM gde_disciplinas WHERE sigla = 'MC102' AND nivel = 'G'"));
+		$Antes = $this->arvore();
+		$totais = $Antes->getCreditos_Totais();
+		$feitos = $Antes->getCreditos_Feitos();
+		$this->assertContains('MC102', $Antes->getSiglas_Obrigatorias());
+
+		// Valia 2 a mais ate o catalogo 2009, que inclui o do aluno
+		$c->executeStatement(
+			"UPDATE gde_disciplinas SET creditos_catalogos = ? WHERE sigla = 'MC102' AND nivel = 'G'",
+			array(json_encode(array('2000' => $creditos + 2, '2010' => $creditos)))
+		);
+
+		$A = $this->arvore();
+		$this->assertSame($totais + 2, $A->getCreditos_Totais());
+		$this->assertSame($feitos + 2, $A->getCreditos_Feitos());
+	}
+
+	public function testCatalogoPosteriorAMudancaNaoAfetaOAluno() {
+		$c = Base::_EM()->getConnection();
+		$creditos = intval($c->fetchOne("SELECT creditos FROM gde_disciplinas WHERE sigla = 'MC102' AND nivel = 'G'"));
+		$totais = $this->arvore()->getCreditos_Totais();
+
+		// Mudou so a partir de 2010; o aluno e de 2007
+		$c->executeStatement(
+			"UPDATE gde_disciplinas SET creditos_catalogos = ? WHERE sigla = 'MC102' AND nivel = 'G'",
+			array(json_encode(array('2000' => $creditos, '2010' => $creditos + 2)))
+		);
+
+		$this->assertSame($totais, $this->arvore()->getCreditos_Totais());
+	}
 }

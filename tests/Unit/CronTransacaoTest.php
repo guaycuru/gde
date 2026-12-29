@@ -66,10 +66,14 @@ class CronTransacaoTest extends TestCase {
 		);
 	}
 
-	public function testLimpaAsEquivalenciasComDelete() {
+	/**
+	 * Apagar a tabela inteira perdia as equivalencias das disciplinas extintas,
+	 * que nao estao no catalogo importado e por isso nunca eram recriadas.
+	 */
+	public function testLimpaSoAsEquivalenciasDaDisciplinaImportada() {
 		$fonte = self::fonte('dac_disciplinas.php');
 
-		foreach(array('gde_equivalencias_equivalentes', 'gde_equivalencias') as $tabela)
-			$this->assertStringContainsString('DELETE FROM `'.$tabela.'`', $fonte);
+		$this->assertStringContainsString('->Limpar_Equivalencias()', $fonte);
+		$this->assertDoesNotMatchRegularExpression('/DELETE FROM .?gde_equivalencias/', $fonte);
 	}
 }

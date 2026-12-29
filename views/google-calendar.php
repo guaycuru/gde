@@ -13,10 +13,10 @@ require_once('../common/common.inc.php');
 if(!empty($_GET['state'])) {
 	$state = explode(",", $_GET['state']);
 	$p = (isset($state[0])) ? intval($state[0]) : '';
-	$n = (isset($state[1])) ? $state[1][0] : '';
+	$n = Aluno::Nivel_Horario($state[1] ?? null);
 } else {
 	$p = (isset($_GET['p'])) ? intval($_GET['p']) : null;
-	$n = (isset($_GET['n'])) ? $_GET['n'][0] : 'G';
+	$n = Aluno::Nivel_Horario($_GET['n'] ?? null);
 }
 
 $estado = $p.','.$n;

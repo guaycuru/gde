@@ -22,17 +22,18 @@ if(isset($_POST['enviar'])) {
 		Base::Error_JSON("Tipo inv&aacute;lido!");
 	if($resultado === false)
 		Base::Error_JSON("TOKEN inv&aacute;lido!");
-	elseif($_POST['senha'] != $_POST['conf_senha'])
-		Base::Error_JSON("As senhas n&atilde;o conferem!");
+	elseif(($erro_senha = Usuario::Erro_Senha_Nova($_POST['senha'] ?? null, $_POST['conf_senha'] ?? null)) !== false)
+		Base::Error_JSON($erro_senha);
 	elseif(isset($_POST['trocar_senha'])) {
 		$Usuario = Usuario::Por_Unique($identificador, $campo);
 		if($Usuario === null)
 			Base::Error_JSON("Usu&aacute;rio n&atilde;o encontrado!");
 		$Usuario->setSenha($_POST['senha']);
 		unset($_SESSION['trocar_senha']);
-		if($Usuario->Save(true) !== false)
+		if($Usuario->Save(true) !== false) {
+			UsuarioToken::Excluir_Outros($Usuario);
 			Base::OK_JSON($_POST['token']);
-		else
+		} else
 			Base::Error_JSON("Um erro ocorreu. Por favor, tente novamente mais tarde.");
 	} else {
 		if(Usuario::Por_Unique($identificador, $campo, true) !== null)
@@ -51,22 +52,24 @@ if(isset($_POST['enviar'])) {
 				if(preg_match('/^\d+$/i', $_POST['login']) > 0)
 					Base::Error_JSON("O login não pode conter somente números.");
 				$login = mb_strtolower($_POST['login']);
+				if(Usuario::Login_Valido($login) === false)
+					Base::Error_JSON("O login só pode conter letras sem acento, números, ponto, hífen e '_'.");
 				if(Usuario::Por_Login($login, null, false) !== null)
 					Base::Error_JSON("Já existe um usuário cadastrado com o login informado.");
 				$Usuario->setLogin($login);
 			}
-			if(strlen($_POST['senha']) < 3)
-				Base::Error_JSON("A senha precisa ter no m&iacute;nimo 3 caracteres.");
 			if((empty($_POST['email'])) || (Util::Validar_Email($_POST['email']) === false))
 				Base::Error_JSON("Favor informar um email v&aacute;lido.");
-			elseif(Usuario::Por_Unique($_POST['email'], 'email') !== null)
+			$Dono_Email = Usuario::Por_Unique($_POST['email'], 'email');
+			// Quem esta reativando a conta pode manter o proprio email
+			if(($Dono_Email !== null) && ($Dono_Email->getID() != $Usuario->getID()))
 				Base::Error_JSON("J&aacute; existe um usu&aacute;rio cadastrado com o email informado.");
 			$Usuario->setSenha($_POST['senha']);
 			$Usuario->setEmail($_POST['email']);
 			if(empty($_POST['nome']))
 				Base::Error_JSON("Por favor digite seu nome.");
-			$Usuario->setNome($_POST['nome']);
-			$Usuario->setSobrenome($_POST['sobrenome']);
+			$Usuario->setNome(Util::Remover_4_Bytes_Chars($_POST['nome']));
+			$Usuario->setSobrenome(Util::Remover_4_Bytes_Chars($_POST['sobrenome']));
 			if(!empty($_POST['ingresso']))
 				$Usuario->setIngresso(intval($_POST['ingresso']));
 			if(($tipo == 'A') && (!empty($_POST['curso']))) {
@@ -109,28 +112,35 @@ if(isset($_POST['enviar'])) {
 			} elseif($tipo == 'D') {
 				$Professor = Professor::Por_Matricula($identificador);
 				if($Professor === null) {
-					if(!empty($_POST['id_professor'])) {
-						$Professor = Professor::Load($_POST['id_professor']);
-						$Professor->setMatricula($identificador);
-					} else {
-						$ST = Professor::Nome_Unico($_POST['professor']);
-						if($ST !== false) {
-							$Professor = $ST;
-							$Professor->setMatricula($identificador);
-						} else {
-							$Professor = new Professor();
-							$Professor->setMatricula($identificador);
-							$Professor->setNome($_POST['professor']);
-						}
-					}
+					$nome_professor = Util::Remover_4_Bytes_Chars(trim($_POST['professor'] ?? ''));
+					if(!empty($_POST['id_professor']))
+						$Professor = Professor::Load(intval($_POST['id_professor']));
+					else
+						$Professor = Professor::Nome_Unico($nome_professor);
+					if(($Professor === false) || ($Professor->getID() == null)) {
+						if($nome_professor === '')
+							Base::Error_JSON("Por favor digite seu nome completo.");
+						$Professor = new Professor();
+						$Professor->setNome($nome_professor);
+					} elseif($Professor->getMatricula(false) !== null)
+						// O registro e de outra pessoa: a matricula dele e diferente da do token
+						Base::Error_JSON("Este professor j&aacute; est&aacute; associado a outra matr&iacute;cula.");
+					$Professor->setMatricula($identificador);
 					$Professor->Save(false);
 				}
+				// O professor escolhido (ou encontrado pelo nome) pode ja estar ligado
+				// a outra conta; gde_usuarios.id_professor e unico, e sem esta checagem
+				// o cadastro morria no INSERT
+				$Dono = $Professor->getUsuario(false);
+				if(($Dono !== null) && ($Dono->getID() != $Usuario->getID()))
+					Base::Error_JSON("Este professor j&aacute; est&aacute; associado a outra conta do GDE.");
 				$Usuario->setProfessor($Professor);
 			}
-			$Usuario->Enviar_Email_Validar();
-			if($Usuario->Save(true) !== false)
+			if($Usuario->Save(true) !== false) {
+				// So depois de salvar: o link de validacao leva o id, que ainda nao existia
+				$Usuario->Enviar_Email_Validar();
 				Base::OK_JSON($_POST['token']);
-			else
+			} else
 				Base::Error_JSON("Um erro ocorreu. Por favor, tente novamente mais tarde.");
 			//echo "$.guaycuru.confirmacao(\"Seu cadastro foi efetuado com sucesso!<br />Agora voc&ecirc; pode usar o GDE!\", \"../visoes/VisaoLogin.php?token=".$_POST['token']."\");";
 		}

@@ -91,4 +91,65 @@ class DisciplinaTest extends TestCase {
 			Disciplina::Formata_Conjuntos(array(array('F 128' => $A, 'F 129' => $B)))
 		);
 	}
+
+	public function testCreditosDoCatalogoSemPontosUsaOPadrao() {
+		$this->assertSame(6, Disciplina::Creditos_Do_Catalogo(null, 2020, 6));
+		$this->assertSame(6, Disciplina::Creditos_Do_Catalogo(array(), 2020, 6));
+	}
+
+	public function testCreditosDoCatalogoPegaOMaiorCatalogoAteOPedido() {
+		// CP707: 4 creditos ate 2022, 2 a partir de 2023
+		$pontos = array('2015' => 4, '2023' => 2);
+		$this->assertSame(4, Disciplina::Creditos_Do_Catalogo($pontos, 2015, 9));
+		$this->assertSame(4, Disciplina::Creditos_Do_Catalogo($pontos, 2022, 9));
+		$this->assertSame(2, Disciplina::Creditos_Do_Catalogo($pontos, 2023, 9));
+		$this->assertSame(2, Disciplina::Creditos_Do_Catalogo($pontos, '2030', 9));
+	}
+
+	public function testCreditosDoCatalogoAnteriorADisciplinaUsaOPrimeiro() {
+		// Aluno de 2010 numa disciplina criada em 2015
+		$this->assertSame(4, Disciplina::Creditos_Do_Catalogo(array(2023 => 2, 2015 => 4), 2010, 9));
+	}
+
+	public function testPontosDeMudanca() {
+		$this->assertSame(
+			array(2015 => 4, 2023 => 2),
+			Disciplina::Pontos_De_Mudanca(array(2016 => 4, 2015 => 4, 2023 => 2, 2024 => 2, 2028 => 2))
+		);
+		// Volta ao valor antigo: vira um ponto novo
+		$this->assertSame(array(2015 => 4, 2018 => 2, 2020 => 4), Disciplina::Pontos_De_Mudanca(array(2015 => 4, 2018 => 2, 2020 => 4)));
+	}
+
+	public function testPontosDeMudancaSemVariacaoENull() {
+		$this->assertNull(Disciplina::Pontos_De_Mudanca(array(2015 => 4, 2016 => 4)));
+		$this->assertNull(Disciplina::Pontos_De_Mudanca(array(2015 => 4, 2016 => null, 2017 => 4)));
+		$this->assertNull(Disciplina::Pontos_De_Mudanca(array()));
+	}
+
+	public function testGetCreditosPorCatalogo() {
+		$D = new Disciplina();
+		$D->setCreditos(2);
+		$D->setCreditos_Catalogos(array('2015' => 4, '2023' => 2));
+		$this->assertSame(2, $D->getCreditos());
+		$this->assertSame(4, $D->getCreditos(false, false, 2020));
+		$this->assertSame(2, $D->getCreditos(false, false, '2024'));
+		// Catalogo vazio (usuario sem catalogo): vale o da disciplina
+		$this->assertSame(2, $D->getCreditos(false, false, ''));
+	}
+
+	public function testGetCreditosPorCatalogoSemPontos() {
+		$D = new Disciplina();
+		$D->setCreditos(6);
+		$this->assertSame(6, $D->getCreditos(false, false, 2020));
+		$Vazia = new Disciplina();
+		$this->assertSame(Disciplina::CREDITOS_VAZIO, $Vazia->getCreditos(false, true, 2020));
+	}
+
+	public function testListaNiveisAbrangeOsNiveisDoCurso() {
+		$this->assertSame(Disciplina::$NIVEIS_GRAD, Disciplina::Lista_Niveis(Disciplina::NIVEL_GRAD));
+		// 'P' sozinho deixava de fora as disciplinas do mestrado profissional
+		$this->assertSame(Disciplina::$NIVEIS_POS, Disciplina::Lista_Niveis(Disciplina::NIVEL_POS));
+		$this->assertSame(array('T'), Disciplina::Lista_Niveis('T'));
+		$this->assertSame(array('G', 'P'), Disciplina::Lista_Niveis(array('G', 'P')));
+	}
 }

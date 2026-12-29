@@ -14,8 +14,8 @@ if(ColaboracaoOferecimento::Campo_Valido($campo) === false)
 
 $valor = trim($_POST['valor']);
 if($campo == 'pagina') {
-	if(substr($valor, 0, 7) != 'http://' || strpos($valor, 'unicamp.br') == false)
-		Base::Error_JSON("A p&aacute;gina deve come&ccedil;ar com 'http://' e deve conter 'unicamp.br'.");
+	if(Util::URL_Do_Dominio($valor, 'unicamp.br') === false)
+		Base::Error_JSON("A p&aacute;gina deve come&ccedil;ar com 'http://' ou 'https://' e deve ser de um endere&ccedil;o 'unicamp.br'.");
 }
 
 $id_oferecimento = intval($_POST['id_oferecimento']);

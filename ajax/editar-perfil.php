@@ -10,25 +10,35 @@ require_once('../common/common.inc.php');
 
 if(isset($_POST['salvar'])) {
 	$erro = false;
-	if($_FILES['foto']['size'] > 0) {
-		if($_Usuario->Enviar_Foto($_FILES['foto']) === false) {
-			Base::Error_JSON('A Foto deve ser JPG, GIF ou PNG de no m&aacute;ximo 5 MB!');
-		}
-	} elseif((isset($_POST['excluir_foto'])) && ($_POST['excluir_foto'] == 't'))
-		$_Usuario->setFoto(null);
-	if(($_POST['senha'] != null) && ($_POST['senha'] != $_POST['conf_senha'])) {
-		Base::Error_JSON('As senhas n&atilde;o conferem!');
-	}
+	// O banco usa utf8 de 3 bytes: um emoji em qualquer campo derrubava o salvamento inteiro
+	foreach($_POST as $campo => $valor)
+		if((is_string($valor)) && (!in_array($campo, array('senha', 'conf_senha', 'senha_atual'), true)))
+			$_POST[$campo] = Util::Remover_4_Bytes_Chars($valor);
+	// Acima do limite do servidor a foto chega com size = 0 e error preenchido
+	$erro_foto = $_FILES['foto']['error'] ?? UPLOAD_ERR_NO_FILE;
+	if(($erro_foto !== UPLOAD_ERR_OK) && ($erro_foto !== UPLOAD_ERR_NO_FILE))
+		Base::Error_JSON('A Foto deve ser JPG, GIF ou PNG de no m&aacute;ximo '.Usuario::Foto_Tam_Max(true).' MB!');
 	if((empty($_POST['email'])) || (Util::Validar_Email($_POST['email']) === false))
 		Base::Error_JSON("Favor informar um email v&aacute;lido.");
-	if($_Usuario->getEmail() != $_POST['email'])
+	$muda_email = ($_Usuario->getEmail(false) != $_POST['email']);
+	$muda_senha = (!empty($_POST['senha']));
+	if(($muda_senha) && (($erro_senha = Usuario::Erro_Senha_Nova($_POST['senha'], $_POST['conf_senha'] ?? null)) !== false))
+		Base::Error_JSON($erro_senha);
+	// Uma sessao esquecida aberta nao pode bastar para tomar a conta
+	if((($muda_senha) || ($muda_email)) && (empty($_SESSION['admin_su']))) {
+		if($_Usuario->getSenha(false) == null) { // So entra pela DAC
+			if($muda_senha)
+				Base::Error_JSON('Sua conta ainda n&atilde;o tem senha. Para criar uma, saia e use a op&ccedil;&atilde;o "Esqueci minha senha / N&atilde;o tenho senha" na tela de login.');
+		} elseif($_Usuario->Senha_Bloqueada())
+			Base::Error_JSON('Muitas tentativas com a senha errada. Aguarde 15 minutos.');
+		elseif($_Usuario->Conferir_Senha($_POST['senha_atual'] ?? null) === false)
+			Base::Error_JSON('Para trocar a senha ou o email, digite a sua senha atual corretamente.');
+	}
+	if($muda_email)
 		$_Usuario->setEmail_Validado(false);
 	$_Usuario->setEmail($_POST['email']);
-	if(!empty($_POST['senha'])) {
-		if(strlen($_POST['senha']) < 3)
-			Base::Error_JSON("A senha precisa ter no m&iacute;nimo 3 caracteres.");
+	if($muda_senha)
 		$_Usuario->setSenha($_POST['senha']);
-	}
 	$_Usuario->setNome($_POST['nome']);
 	$_Usuario->setSobrenome($_POST['sobrenome']);
 	$Curso = Curso::Por_Numero($_POST['curso']);
@@ -60,7 +70,7 @@ if(isset($_POST['salvar'])) {
 	if($_POST['procurando_emprego'] == '-')
 		$_Usuario->setProcurando_Emprego(null);
 	else
-		$_Usuario->setProcurando_Emprego($_POST['procurando_emprego']);
+		$_Usuario->setProcurando_Emprego($_POST['procurando_emprego'] === 't');
 	$_Usuario->setExp_Profissionais($_POST['exp_profissionais']);
 	$_Usuario->setHab_Pessoais($_POST['hab_pessoais']);
 	$_Usuario->setEsp_Tecnicas($_POST['esp_tecnicas']);
@@ -105,7 +115,17 @@ if(isset($_POST['salvar'])) {
 	}*/
 
 	if($erro === false) {
-		$_Usuario->Save_JSON(true);
+		// So depois de validar tudo: a foto antiga e apagada do disco aqui
+		if($erro_foto === UPLOAD_ERR_OK) {
+			if($_Usuario->Enviar_Foto($_FILES['foto']) === false)
+				Base::Error_JSON('A Foto deve ser JPG, GIF ou PNG de no m&aacute;ximo '.Usuario::Foto_Tam_Max(true).' MB!');
+		} elseif((isset($_POST['excluir_foto'])) && ($_POST['excluir_foto'] == 't'))
+			$_Usuario->setFoto(null);
+		if($_Usuario->Save(true) === false)
+			Base::Error_JSON('Um erro desconhecido ocorreu, por favor tente novamente.');
+		if($muda_senha)
+			UsuarioToken::Excluir_Outros($_Usuario, $_COOKIE[CONFIG_COOKIE_NOME] ?? null);
+		Base::OK_JSON($_Usuario->getID());
 	} elseif($erro === false && (count(empregos_erros) != 0)) {
 		$erros = '';
 		foreach($_Usuario->getErros() as $erro)

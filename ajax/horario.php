@@ -45,7 +45,7 @@ if($_tipo == 'A') {
 	if(empty($_POST['n'])) {
 		$nivel = (($tem_pos) && ($Aluno->getNivel_Pos(false) != Aluno::NIVEL_EGRESSADO) && (($Aluno->getNivel(false) == Aluno::NIVEL_EGRESSADO) || ($Aluno->getNivel(false) == null))) ? Aluno::NIVEL_POS : Aluno::NIVEL_GRAD;
 	} else
-		$nivel = $_POST['n'][0];
+		$nivel = Aluno::Nivel_Horario($_POST['n']);
 	$Horario = $Aluno->Monta_Horario($Periodo_Selecionado->getPeriodo(), $nivel);
 	$meu = ($_Usuario->getAluno(true)->getID() == $Aluno->getID());
 } elseif($_tipo == 'S') {

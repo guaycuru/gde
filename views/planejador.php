@@ -112,7 +112,8 @@ $periodo = $Planejado->getPeriodo(true)->getID();
 		</tr>
 		<tr>
 			<td width="20%"><b>Compartilhado:</b></td>
-			<td colspan="3"><input type="radio" name="compartilhado" value="f" id="compartilhado_f" /><label for="compartilhado_f">N&atilde;o</label> <input type="radio" name="compartilhado" value="t" id="compartilhado_t" /><label for="compartilhado_t">Com Amigos</label> (Est&aacute;gios e Atividades Extra-Curriculares n&atilde;o ser&atilde;o compartilhados).</td>
+			<td colspan="3"><input type="radio" name="compartilhado" value="f" id="compartilhado_f" /><label for="compartilhado_f">N&atilde;o</label> <input type="radio" name="compartilhado" value="t" id="compartilhado_t" /><label for="compartilhado_t">Com Amigos</label> (Est&aacute;gios e Atividades Extra-Curriculares n&atilde;o ser&atilde;o compartilhados).<br />
+				Mesmo com a op&ccedil;&atilde;o &quot;N&atilde;o&quot;, seus amigos veem o seu nome na lista de amigos de cada turma que voc&ecirc; planejou.</td>
 		</tr>
 		<?php if($_Usuario->getAdmin()) { ?>
 		<tr>

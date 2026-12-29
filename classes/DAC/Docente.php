@@ -50,11 +50,8 @@ class Docente extends Base {
 			$Docente = null;
 			if($load) {
 				$Docente = \GDE\Professor::FindOneBy(array('matricula_dac' => $this->matricula));
-				if($Docente === null) {
-					$Docentes = \GDE\Professor::Consultar_Simples($this->nome);
-					if(count($Docentes) > 0)
-						$Docente = $Docentes[0];
-				}
+				if($Docente === null)
+					$Docente = \GDE\Professor::Sem_Matricula_DAC($this->nome);
 			}
 
 			if($Docente === null) {

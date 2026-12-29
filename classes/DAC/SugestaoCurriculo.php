@@ -127,13 +127,8 @@ class SugestaoCurriculo extends Base {
 			}
 
 			$Disciplina = null;
-			if(!$eletiva && !$linguas) {
-				$Disciplina_DAC = Disciplina::FindOneBy(array('sigla' => $this->sigla_disciplina, 'nivel' => $this->nivel_disciplina));
-				if($Disciplina_DAC !== null) {
-					$Disciplina = $Disciplina_DAC->Dado_GDE($load, null, $dirty);
-				} else
-					$Disciplina = \GDE\Disciplina::FindOneBy(array('sigla' => $this->sigla_disciplina, 'nivel' => $this->nivel_disciplina));
-			}
+			if(!$eletiva && !$linguas)
+				$Disciplina = Disciplina::GDE_Por_Sigla($this->sigla_disciplina, $this->nivel_disciplina);
 
 			$Curriculos = ($load) ? \GDE\Curriculo::FindBy(array(
 				'curso' => $Curso->getId(),

@@ -17,15 +17,15 @@ if($campo == 'instituto')
 else {
 	$valor = trim($_POST['valor']);
 	if($campo == 'pagina') {
-		if(substr($valor, 0, 7) != 'http://' || strpos($valor, 'unicamp.br') == false)
-			Base::Error_JSON("A p&aacute;gina deve come&ccedil;ar com 'http://' e deve conter 'unicamp.br'.");
+		if(Util::URL_Do_Dominio($valor, 'unicamp.br') === false)
+			Base::Error_JSON("A p&aacute;gina deve come&ccedil;ar com 'http://' ou 'https://' e deve ser de um endere&ccedil;o 'unicamp.br'.");
 	}
 	else if($campo == 'email') {
-		if(strpos($valor, 'unicamp.br') == false || preg_match('/^[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,4}$/i', $valor) == 0)
-			Base::Error_JSON("O e-mail deve conter 'unicamp.br'.");
+		if(preg_match('/^[A-Z0-9._%+-]+@([A-Z0-9-]+\.)*unicamp\.br$/iD', $valor) == 0)
+			Base::Error_JSON("O e-mail deve ser de um endere&ccedil;o 'unicamp.br'.");
 	}
 	else if($campo == 'lattes') {
-		if(substr($valor, 0, 55) != 'http://buscatextual.cnpq.br/buscatextual/visualizacv.do' && substr($valor, 0, 22) != 'http://lattes.cnpq.br/')
+		if((Util::URL_Do_Dominio($valor, 'lattes.cnpq.br') === false) && ((Util::URL_Do_Dominio($valor, 'buscatextual.cnpq.br') === false) || (parse_url($valor, PHP_URL_PATH) !== '/buscatextual/visualizacv.do')))
 			Base::Error_JSON("O link para o curriculo Lattes deve come&ccedil;ar com 'http://buscatextual.cnpq.br/buscatextual/visualizacv.do' ou 'http://lattes.cnpq.br/'.");
 	}
 }

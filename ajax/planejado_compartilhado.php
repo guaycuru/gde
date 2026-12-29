@@ -21,11 +21,13 @@ if(($_Usuario->getAdmin() === false) && ($_Usuario->getID() != $Planejado->getUs
 $Horario = $Planejado->Monta_Horario();
 $limpos = Util::Horarios_Livres($Horario);
 
+// Creditos do catalogo do dono do planejado, como no planejador dele
+$catalogo = $Planejado->getUsuario(true)->getCatalogo(false);
 $creditos = 0;
 $matriculas = array();
 foreach($Planejado->getOferecimentos() as $Oferecimento) {
-	$creditos += $Oferecimento->getDisciplina(true)->getCreditos(false);
-	$matriculas[] = $Oferecimento->getDisciplina(true)->getSigla(true).$Oferecimento->getTurma(true)." (".$Oferecimento->getDisciplina(true)->getCreditos(true).")";
+	$creditos += intval($Oferecimento->getDisciplina(true)->getCreditos(false, false, $catalogo));
+	$matriculas[] = $Oferecimento->getDisciplina(true)->getSigla(true).$Oferecimento->getTurma(true)." (".$Oferecimento->getDisciplina(true)->getCreditos(true, false, $catalogo).")";
 }
 
 if(isset($_POST['p']))

@@ -129,7 +129,7 @@ class Acontecimento extends Base {
 	 */
 	public function getLink() {
 		if($this->getOrigem() !== null)
-			return CONFIG_URL."perfil/?usuario=".$this->getOrigem()->getLogin();
+			return CONFIG_URL."perfil/?usuario=".rawurlencode((string)$this->getOrigem()->getLogin(false));
 		else
 			return "";
 	}
@@ -201,26 +201,48 @@ class Acontecimento extends Base {
 	 * @return Acontecimento[]
 	 */
 	public function Listar_Respostas(?Usuario $Usuario = null) { // Soh usada para Usuarios (Ajax)
-		$todas = (
-			($Usuario === null) ||
-			(($this->getOrigem() !== null) && ($this->getOrigem()->getID() == $Usuario->getID())) ||
-			(($this->getDestino() !== null) && ($this->getDestino()->getID() == $Usuario->getID()))
-		);
-		$dql = "SELECT A FROM ".static::class." A WHERE A.original = ?1";
-		if($todas === false) {
-			$dql .= " AND (A.origem = ?2 OR A.destino = ?3";
-			if($this->getTipo(false) != self::TIPO_GDE)
-				$dql .= " OR A.destino IS NULL";
-			$dql .= ")";
+		return self::Respostas_De(array($this), $Usuario)[$this->getID()];
+	}
+
+	/**
+	 * Respostas_De
+	 *
+	 * Traz de uma vez as respostas de varios acontecimentos, ja com os autores
+	 *
+	 * @param Acontecimento[] $Acontecimentos
+	 * @param Usuario|null $Usuario Se informado, so as respostas que ele pode ver
+	 * @return array Lista de Acontecimento, em ordem de envio, por id do original
+	 */
+	public static function Respostas_De(array $Acontecimentos, ?Usuario $Usuario = null) {
+		$Respostas = $Originais = array();
+		foreach($Acontecimentos as $Original) {
+			$Respostas[$Original->getID()] = array();
+			$Originais[$Original->getID()] = $Original;
 		}
-		$dql .= " ORDER BY A.id_acontecimento ASC";
-		$query = self::_EM()->createQuery($dql);
-		$query->setParameter(1, $this->getID());
-		if($todas === false) {
-			$query->setParameter(2, $Usuario->getID());
-			$query->setParameter(3, $Usuario->getID());
+		if(count($Originais) == 0)
+			return $Respostas;
+		$Lista = self::_EM()->createQuery('SELECT A, O, OC, D, DC FROM '.static::class.' A LEFT JOIN A.origem O LEFT JOIN O.config OC LEFT JOIN A.destino D LEFT JOIN D.config DC WHERE A.original IN (?1) AND (O.id_usuario IS NULL OR O.ativo = TRUE) ORDER BY A.id_acontecimento ASC')
+			->setParameter(1, array_keys($Originais))
+			->getResult();
+		foreach($Lista as $Resposta) {
+			$id = $Resposta->getOriginal()->getID();
+			if(($Usuario === null) || ($Originais[$id]->Mostra_Resposta($Resposta, $Usuario)))
+				$Respostas[$id][] = $Resposta;
 		}
-		return $query->getResult();
+		return $Respostas;
+	}
+
+	/**
+	 * @param Acontecimento $Resposta Resposta a este acontecimento
+	 * @param Usuario $Usuario
+	 * @return bool
+	 */
+	private function Mostra_Resposta(Acontecimento $Resposta, Usuario $Usuario) {
+		// Quem participa da conversa ve tudo; os outros, so as proprias e as abertas
+		foreach(array($this->getOrigem(), $this->getDestino(), $Resposta->getOrigem(), $Resposta->getDestino()) as $Participante)
+			if(($Participante !== null) && ($Participante->getID() == $Usuario->getID()))
+				return true;
+		return (($Resposta->getDestino() === null) && ($this->getTipo(false) != self::TIPO_GDE));
 	}
 
 	// ToDo: Melhorar isso!
@@ -258,6 +280,11 @@ class Acontecimento extends Base {
 	}
 
 	/**
+	 * Listar
+	 *
+	 * Os acontecimentos do mural, do mais recente para o mais antigo. Uma resposta
+	 * traz a conversa de volta para o topo.
+	 *
 	 * @param Usuario|null $Usuario
 	 * @param string $limit
 	 * @param string $start
@@ -270,55 +297,70 @@ class Acontecimento extends Base {
 	 * @return Acontecimento[]
 	 */
 	public static function Listar(?Usuario $Usuario = null, $limit = '-1', $start = '-1', $maior_que = false, $mensagens = true, $minhas = true, $amizades = false, $amigos = false, $gde = false) {
-		$qrs = $qrsr = array();
 		if((!$mensagens) && (!$minhas) && (!$amigos) && (!$gde))
 			return array();
-		// Mensagens para mim
-		if($mensagens)
-			$qrs[] = "(O.`tipo` = '".self::TIPO_USUARIO_MENSAGEM."')";
+		$limit = intval($limit);
+		$start = max(0, intval($start));
+		$maior_que = intval($maior_que);
+		$id_usuario = intval($Usuario->getID());
+		$tabela = self::_EM()->getClassMetadata(static::class)->getTableName();
+		$tabela_usuarios = self::_EM()->getClassMetadata(Usuario::class)->getTableName();
+		$tabela_amigos = self::_EM()->getClassMetadata(UsuarioAmigo::class)->getTableName();
+		$autor = " INNER JOIN ".$tabela_usuarios." AS U ON (U.`id_usuario` = O.`id_origem` AND U.`ativo` = TRUE)";
+		$amigo = $autor." INNER JOIN ".$tabela_amigos." AS UA ON (UA.`id_amigo` = O.`id_origem` AND UA.`id_usuario` = ".$id_usuario." AND UA.`ativo` = TRUE)";
+
+		// Um SELECT so de ids para cada tipo, que usa o indice dele e ja vem cortado: nenhum
+		// acontecimento fora dos $start + $limit primeiros da sua parte pode entrar na pagina
+		$corte = ($limit > 0) ? " LIMIT ".($start + $limit) : "";
+		$partes = array();
+		$originais = function($joins, $onde) use (&$partes, $tabela, $maior_que, $corte) {
+			$partes[] = "SELECT O.`id_acontecimento` AS `id`, O.`id_acontecimento` AS `ordem` FROM ".$tabela." AS O".$joins.
+				" WHERE O.`id_original` IS NULL AND ".$onde.(($maior_que > 0) ? " AND O.`id_acontecimento` > ".$maior_que : "").
+				" ORDER BY O.`id_acontecimento` DESC".$corte;
+		};
+		$respostas = function($joins, $onde) use (&$partes, $tabela, $maior_que, $corte) {
+			$partes[] = "SELECT R.`id_original` AS `id`, MAX(R.`id_acontecimento`) AS `ordem` FROM ".$tabela." AS O".$joins.
+				" INNER JOIN ".$tabela." AS R ON (R.`id_original` = O.`id_acontecimento`)".
+				" WHERE ".$onde.(($maior_que > 0) ? " AND R.`id_acontecimento` > ".$maior_que : "").
+				" GROUP BY R.`id_original` ORDER BY `ordem` DESC".$corte;
+		};
+
+		// Mensagens para mim, e as conversas em que me responderam
+		if($mensagens) {
+			$originais($autor, "O.`tipo` = '".self::TIPO_USUARIO_MENSAGEM."' AND O.`id_destino` = ".$id_usuario);
+			$respostas($autor, "O.`tipo` = '".self::TIPO_USUARIO_MENSAGEM."' AND R.`id_destino` = ".$id_usuario);
+		}
 		// Minhas Atualizacoes
-		if($minhas)
-			$qrs[] = "(O.`tipo` = '".self::TIPO_USUARIO_STATUS."' AND O.`id_origem` = :id_usuario)";
-		// Atualizacoes dos meus amigos
+		if($minhas) {
+			$originais("", "O.`tipo` = '".self::TIPO_USUARIO_STATUS."' AND O.`id_origem` = ".$id_usuario);
+			$respostas("", "O.`tipo` = '".self::TIPO_USUARIO_STATUS."' AND O.`id_origem` = ".$id_usuario." AND R.`id_destino` = ".$id_usuario);
+		}
+		// Atualizacoes dos meus amigos; sem destino eh o proprio amigo respondendo, para todos
 		if($amigos) {
-			/*ESTE EH (BEM) MAIS LENTO $jns[] = "LEFT JOIN ".Usuario::$tabela_r_amigos." AS UA ON (UA.amigo = A.id_origem)";
-			$qrs[] = "(A.tipo = '".self::TIPO_USUARIO_STATUS."' AND UA.".Usuario::$chave." = '".$Usuario->getID()."' AND UA.ativo = 't')";*/
-			$UsuarioAmigoMetaData = self::_EM()->getClassMetadata('GDE\\UsuarioAmigo');
-			$qrs[] = "(O.`tipo` = '".self::TIPO_USUARIO_STATUS."' AND O.`id_origem` IN (SELECT `id_amigo` FROM " . $UsuarioAmigoMetaData->getTableName() . " WHERE `id_usuario` = :id_usuario AND `ativo` = TRUE))";
+			$originais($amigo, "O.`tipo` = '".self::TIPO_USUARIO_STATUS."'");
+			$respostas($amigo, "O.`tipo` = '".self::TIPO_USUARIO_STATUS."' AND R.`id_destino` IS NULL AND R.`id_origem` != ".$id_usuario);
 		}
 		if($amizades)
-			$qrs[] = "(O.`tipo` = '".self::TIPO_USUARIO_AMIZADE."')";
+			$originais($autor, "O.`tipo` = '".self::TIPO_USUARIO_AMIZADE."' AND O.`id_destino` = ".$id_usuario);
 		// Atualizacoes do GDE
 		if($gde)
-			$qrs[] = "(O.`tipo` = '".self::TIPO_GDE."')";
-		$qrs = implode(" OR ", $qrs);
-		//if(!$todas_respostas)
-		// Pego todas as respostas que sejam para o usuario ou que nao tenham sido enviadas pelo proprio usuario (qd eh US e id_destino eh NULL, eh broadcast...)
-		$qrsr[] = "(R.id_destino = :id_usuario OR (O.tipo = '".self::TIPO_USUARIO_STATUS."' AND R.`id_origem` != :id_usuario AND R.`id_destino` IS NULL))";
-		$AcontecimentoMetaData = self::_EM()->getClassMetadata('GDE\Acontecimento');
-		if($maior_que)
-			$qrsr[] = "(R.`id_acontecimento` > :maior_que)";
-		$qrsr = (count($qrsr) > 0) ? " AND ".implode(" AND ", $qrsr) : "";
-		$qrd = "O.`id_destino` = :id_usuario OR O.`id_destino` IS NULL";
-		$maior = ($maior_que) ? " AND O.`id_acontecimento` > '".intval($maior_que)."'" : "";
-		$originais = "(SELECT O.*, O.`id_acontecimento` AS `ordem` FROM " . $AcontecimentoMetaData->getTableName() . " AS O WHERE O.`id_original` IS NULL ".$maior." AND (".$qrd.") AND (".$qrs.") ORDER BY `ordem` DESC)";
-		$respostas = "(SELECT O.*, MAX(R.`id_acontecimento`) AS `ordem` FROM " . $AcontecimentoMetaData->getTableName() . " AS R INNER JOIN "  . $AcontecimentoMetaData->getTableName() . " AS O ON (O.`id_acontecimento` = R.`id_original` AND (".$qrs.")) WHERE R.`id_original` IS NOT NULL ".$qrsr." GROUP BY R.`id_original` ORDER BY `ordem` DESC)";
-		// ToDo: Arrumar pra funcionar com MySQL Mode ONLY_FULL_GROUP_BY, precisa fazer UNION?
-		// 1055 Expression #2 of SELECT list is not in GROUP BY clause and contains nonaggregated column 'A.id_original' which is not functionally dependent on columns in GROUP BY clause;
-		$sql = "SELECT *, MAX(`ordem`) AS `ordem` FROM (".$originais." UNION ".$respostas.") AS A GROUP BY A.`id_acontecimento` ORDER BY `ordem` DESC LIMIT :limit OFFSET :offset";
-		//$sql = "SELECT O.* FROM " . $AcontecimentoMetaData->getTableName() . " AS O WHERE O.id_original IS NULL ".$maior." AND (".$qrd.") AND (".$qrs.") ORDER BY id_acontecimento DESC LIMIT ? OFFSET ?";
+			$originais("", "O.`tipo` = '".self::TIPO_GDE."'");
 
-		$rsm = new \Doctrine\ORM\Query\ResultSetMappingBuilder(self::_EM());
-		$rsm->addRootEntityFromClassMetadata('GDE\\Acontecimento', 'O');
+		$sql = "SELECT A.`id`, MAX(A.`ordem`) AS `ordem` FROM (".
+			((count($partes) > 1) ? "(".implode(") UNION ALL (", $partes).")" : $partes[0]).
+			") AS A GROUP BY A.`id` ORDER BY `ordem` DESC".(($limit > 0) ? " LIMIT ".$limit." OFFSET ".$start : "");
+		$ids = self::_EM()->getConnection()->fetchFirstColumn($sql);
+		if(count($ids) == 0)
+			return array();
 
-		$query = self::_EM()->createNativeQuery($sql, $rsm);
-		$query->setParameter('id_usuario', $Usuario->getID());
-		$query->setParameter('limit', $limit);
-		$query->setParameter('offset', $start);
-		if($maior_que)
-			$query->setParameter('maior_que', intval($maior_que));
-
-		return $query->getResult();
+		$Por_ID = $Lista = array();
+		foreach(self::_EM()->createQuery('SELECT A, O, OC, D, DC FROM '.static::class.' A LEFT JOIN A.origem O LEFT JOIN O.config OC LEFT JOIN A.destino D LEFT JOIN D.config DC WHERE A.id_acontecimento IN (?1)')
+			->setParameter(1, $ids)
+			->getResult() as $Acontecimento)
+			$Por_ID[$Acontecimento->getID()] = $Acontecimento;
+		foreach($ids as $id)
+			$Lista[] = $Por_ID[$id];
+		return $Lista;
 	}
 
 	/*public static function Consultar($param = array(), $orderby = null, &$total = 0, $limit = '-1', $start = '-1') {

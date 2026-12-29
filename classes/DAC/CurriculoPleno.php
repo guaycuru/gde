@@ -141,11 +141,9 @@ class CurriculoPleno extends Base {
 			}
 			$Eletiva = new \GDE\CurriculoEletivaConjunto();
 			if(strpos($CurriculoPleno->sigla_disciplina, '-') === false) {
-				$Disciplina_DAC = Disciplina::FindOneBy(array('sigla' => $CurriculoPleno->sigla_disciplina, 'nivel' => $CurriculoPleno->nivel_disciplina));
-				if($Disciplina_DAC !== null) {
-					$Disciplina_GDE = $Disciplina_DAC->Dado_GDE(true, null);
+				$Disciplina_GDE = Disciplina::GDE_Por_Sigla($CurriculoPleno->sigla_disciplina, $CurriculoPleno->nivel_disciplina);
+				if($Disciplina_GDE !== null)
 					$Eletiva->setDisciplina($Disciplina_GDE);
-				}
 			}
 			$Eletiva->setSigla($CurriculoPleno->sigla_disciplina);
 			$Bloco->addConjuntos($Eletiva);

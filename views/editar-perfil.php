@@ -44,7 +44,7 @@ foreach(Usuario::Listar_Estados_Civis() as $n => $e)
 		$('#catalogo').change(atualiza_modalidades);
 		atualiza_modalidades();
 		$('#data_nascimento').mask("99/99/9999",{placeholder:"_"});
-		$.guaycuru.tooltip("TT_senha", "Senha:", "<ul><li>A senha n&atilde;o precisa ser a mesma da DAC, e ser&aacute; usada para acessar o GDE pelo endere&ccedil;o http://gde.guaycuru.net</li><li>Deixe em branco para manter a senha atual.</li></ul>", {});
+		$.guaycuru.tooltip("TT_senha", "Senha:", "<ul><li>A senha n&atilde;o precisa ser a mesma da DAC, e ser&aacute; usada para acessar o GDE pelo endere&ccedil;o http://gde.guaycuru.net</li><li>No m&iacute;nimo <?= Usuario::SENHA_TAM_MIN; ?> caracteres.</li><li>Deixe em branco para manter a senha atual.</li></ul>", {});
 		$.guaycuru.tooltip("TT_email", "Email:", "Utilize seu email principal, pois o email da DAC nem sempre funciona direito!", {});
 		$("input.emprego_nome").each(function() { $(this).Valor_Padrao('Nome', 'padrao'); } );
 		$("input.emprego_cargo").each(function() { $(this).Valor_Padrao('Cargo', 'padrao'); } );
@@ -148,7 +148,7 @@ foreach(Usuario::Listar_Estados_Civis() as $n => $e)
 <h2>Cadastro</h2>
 <strong>Importante:</strong> Ao se cadastrar no GDE voc&ecirc; concorda com o fato de que todos os dados fornecidos ser&atilde;o armazenados no banco de dados do site.<br />No entanto voc&ecirc; n&atilde;o &eacute; obrigado(a) a fornecer nenhuma informa&ccedil;&atilde;o.<br /><br />
 <form method="post" class="auto-form" action="<?= CONFIG_URL; ?>ajax/editar-perfil.php" enctype="multipart/form-data" data-destino="<?= CONFIG_URL; ?>editar-perfil/">
-	<input type="hidden" name="MAX_FILE_SIZE" value="5242880" />
+	<input type="hidden" name="MAX_FILE_SIZE" value="<?= Usuario::Foto_Tam_Max(); ?>" />
 	<input type="hidden" id="acao" name="acao" value="salvar" />
 	<div id="tabs">
 		<ul>
@@ -191,6 +191,10 @@ foreach(Usuario::Listar_Estados_Civis() as $n => $e)
 					<td><input type="password" name="conf_senha" id="conf_senha" size="40" /></td>
 				</tr>
 				<tr>
+					<td><strong>Senha atual:</strong><br /><i>(s&oacute; para trocar a senha ou o email)</i></td>
+					<td><input type="password" name="senha_atual" id="senha_atual" size="40" autocomplete="current-password" /></td>
+				</tr>
+				<tr>
 					<td><strong>Sexo:</strong></td>
 					<td>
 						<input type="radio" name="sexo" value="m" id="sexo_m"<?= (($_Usuario->getSexo() != 'f') && ($_Usuario->getSexo() != 'o'))?' checked="checked"':null; ?> /><label for="sexo_m">Masculino</label>
@@ -199,7 +203,7 @@ foreach(Usuario::Listar_Estados_Civis() as $n => $e)
 					</td>
 				</tr>
 				<tr>
-					<td><strong>Foto:</strong> <i>(JPG, GIF ou PNG)<br />M&aacute;ximo de 5MB</i></td>
+					<td><strong>Foto:</strong> <i>(JPG, GIF ou PNG)<br />M&aacute;ximo de <?= Usuario::Foto_Tam_Max(true); ?>MB</i></td>
 					<td><img src="<?= $_Usuario->getFoto(true, false, true); ?>" alt="Foto" /><br /><input type="checkbox" name="excluir_foto" id="excluir_foto_t" value="t" /><label for="excluir_foto_t">Excluir Foto</label><br /><input type="file" name="foto" /></td>
 				</tr>
 				<tr>
@@ -334,9 +338,9 @@ foreach(Usuario::Listar_Estados_Civis() as $n => $e)
 					<td><strong>Procurando Emprego?</strong></td>
 					<td>
 						<select name="procurando_emprego" id="procurando_emprego" >
-							<option value="t"<?=($_Usuario->getProcurando_Emprego() == 't') ? " selected=\"selected\"" : "";?>>Sim</option>
-							<option value="f"<?=($_Usuario->getProcurando_Emprego() == 'f') ? " selected=\"selected\"" : "";?>>N&atilde;o</option>
-							<option value="-"<?=($_Usuario->getProcurando_Emprego() == null) ? " selected=\"selected\"" : "";?>>Ocultar</option>
+							<option value="t"<?=($_Usuario->getProcurando_Emprego(false) === true) ? " selected=\"selected\"" : "";?>>Sim</option>
+							<option value="f"<?=($_Usuario->getProcurando_Emprego(false) === false) ? " selected=\"selected\"" : "";?>>N&atilde;o</option>
+							<option value="-"<?=($_Usuario->getProcurando_Emprego(false) === null) ? " selected=\"selected\"" : "";?>>Ocultar</option>
 						</select>
 					</td>
 				</tr>

@@ -86,4 +86,23 @@ class AlunoCreditosTest extends IntegrationTestCase {
 		$this->assertEquals(3, $this->Aluno->Creditos_Trancados('20951'));
 		$this->assertEquals(0, $this->Aluno->Creditos_Trancados('20951', Disciplina::$NIVEIS_GRAD));
 	}
+
+	public function testCreditosAtuaisUsamOsDaTurma() {
+		$this->seedAluno();
+		// MC102 vale 4 na disciplina, mas a turma e de um catalogo em que valia 6
+		$this->Ofe['MC102']->setCreditos(6);
+		$this->Ofe['MC102']->Save();
+
+		$this->assertEquals(13, $this->Aluno->Creditos_Atuais('20951'));
+		$this->assertEquals(10, $this->Aluno->Creditos_Atuais('20951', Disciplina::$NIVEIS_GRAD));
+	}
+
+	public function testCreditosTrancadosUsamOsDaTurma() {
+		$this->seedAluno();
+		$this->Ofe['BD500']->setCreditos(5);
+		$this->Aluno->addTrancados($this->Ofe['BD500']);
+		$this->Aluno->Save();
+
+		$this->assertEquals(5, $this->Aluno->Creditos_Trancados('20951'));
+	}
 }

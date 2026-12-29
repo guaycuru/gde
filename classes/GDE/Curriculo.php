@@ -83,22 +83,55 @@ class Curriculo extends Base {
 	 */
 	protected $creditos;
 
+	// Disciplina vazia, quando nao temos a do curriculo no DB
+	private $_vazia = null;
+
 	const ELETIVA = 'ELET.';
 	const LINGUAS = 'LING.';
+
+	/**
+	 * Remover_Ausentes
+	 *
+	 * Apaga as linhas de um curso, modalidade e catalogo que nao vieram na
+	 * importacao: disciplina que mudou de semestre ou saiu do curriculo. Chamar
+	 * antes do flush, enquanto as linhas novas ainda nao estao no banco.
+	 *
+	 * @param Curso $Curso
+	 * @param Modalidade|null $Modalidade
+	 * @param int $catalogo
+	 * @param integer[] $ids_vistos As que continuam no curriculo
+	 * @return int Quantas foram apagadas
+	 */
+	public static function Remover_Ausentes(Curso $Curso, ?Modalidade $Modalidade, $catalogo, array $ids_vistos) {
+		if(($Curso->getId() == null) || (($Modalidade !== null) && ($Modalidade->getId() == null)))
+			return 0;
+		$dql = 'DELETE FROM '.static::class.' C WHERE C.curso = :curso AND C.catalogo = :catalogo AND ';
+		$param = array('curso' => $Curso->getId(), 'catalogo' => $catalogo);
+		if($Modalidade === null)
+			$dql .= 'C.modalidade IS NULL';
+		else {
+			$dql .= 'C.modalidade = :modalidade';
+			$param['modalidade'] = $Modalidade->getId();
+		}
+		if(count($ids_vistos) > 0) {
+			$dql .= ' AND C.id_curriculo NOT IN (:vistos)';
+			$param['vistos'] = array_values($ids_vistos);
+		}
+		return self::_EM()->createQuery($dql)->setParameters($param)->execute();
+	}
 
 	/**
 	 * @param $param
 	 * @return Curriculo[]
 	 */
 	public static function Consultar($param) {
-		$dql = 'SELECT C FROM '.static::class.' C INNER JOIN C.curso U ';
+		$cursao = ($param['curso'] == 51); // Usa o comeco da matematica aplicada, sem modalidade (ver Existe)
+		if($cursao)
+			unset($param['curso'], $param['modalidade']);
+		$dql = 'SELECT C, D FROM '.static::class.' C LEFT JOIN C.disciplina D INNER JOIN C.curso U ';
 		if(!empty($param['modalidade']))
 			$dql .= 'INNER JOIN C.modalidade M ';
-		if($param['curso'] == 51) {
-			$dql .= 'WHERE U.numero = 28 AND C.semestre < 4 ';
-			unset($param['curso'], $param['modalidade']);
-		} else
-			$dql .= 'WHERE U.numero = :curso ';
+		$dql .= ($cursao) ? 'WHERE U.numero = 28 AND C.semestre < 4 ' : 'WHERE U.numero = :curso ';
 		if(empty($param['modalidade'])) {
 			$dql .= 'AND C.modalidade IS NULL ';
 			unset($param['modalidade']);
@@ -164,9 +197,15 @@ class Curriculo extends Base {
 			return parent::getDisciplina();
 		}
 
+		if($this->_vazia !== null)
+			return ($vazio) ? $this->_vazia : null;
+
 		$Disciplina = Disciplina::Por_Sigla($this->getSigla(false), Disciplina::$NIVEIS_GRAD, $vazio);
 
-		if((parent::getDisciplina(false) === null) && ($Disciplina->getID() != null)) {
+		if($Disciplina === null)
+			return null;
+
+		if($Disciplina->getID() != null) {
 			$this->setDisciplina($Disciplina);
 			$this->Save(false);
 			self::_EM()->flush($this);
@@ -174,6 +213,7 @@ class Curriculo extends Base {
 
 		if(($vazio === true) && ($Disciplina->getID() == null)) {
 			$Disciplina->setSigla($this->getSigla(false));
+			$this->_vazia = $Disciplina;
 		}
 
 		return $Disciplina;

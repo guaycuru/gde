@@ -6,8 +6,10 @@ define('JSON', true);
 
 require_once('../common/common.inc.php');
 
-$Inicio = \DateTime::createFromFormat('U', $_POST['start']);
-$Fim = \DateTime::createFromFormat('U', $_POST['end']);
+// Timestamp vira data em UTC, e os eventos sao gravados na hora local
+$Fuso = new \DateTimeZone(date_default_timezone_get());
+$Inicio = \DateTime::createFromFormat('U', $_POST['start'])->setTimezone($Fuso);
+$Fim = \DateTime::createFromFormat('U', $_POST['end'])->setTimezone($Fuso);
 $Eventos = Evento::Listar_Por_Usuario_Datas($_Usuario, $Inicio, $Fim);
 $saida = array();
 foreach($Eventos as $Evento) {

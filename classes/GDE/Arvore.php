@@ -48,7 +48,6 @@ class Arvore {
 	private $siglas_por_equivalencia;
 
 	private $creditos_eletivas;
-	private $creditos_eletivas_atuais;
 	private $creditos_linguas;
 
 	private $completa;
@@ -183,7 +182,7 @@ class Arvore {
 				$Disciplina = $For_Curriculo->getDisciplina(true);
 				$this->Disciplinas[$For_Curriculo->getSemestre()][] = $Disciplina;
 				$this->siglas_obrigatorias[] = $For_Curriculo->getSigla();
-				$this->creditos_totais += intval($Disciplina->getCreditos());
+				$this->creditos_totais += intval($this->Creditos($Disciplina));
 			}
 		}
 		$this->numero_semestres = $maior_semestre;
@@ -197,6 +196,12 @@ class Arvore {
 		usort($this->Eletivas_Faltantes, array("GDE\\Arvore", "OrdenaEletivas"));
 
 		if($completa === false) {
+			$Carregar = array_merge(array(), ...array_values($this->Disciplinas));
+			foreach($this->Eletivas_Faltantes as $Eletiva)
+				foreach($Eletiva->getConjuntos(false) as $Conjunto)
+					$Carregar[] = $Conjunto->getDisciplina();
+			Disciplina::Carregar_Equivalencias($Carregar);
+
 			// Verifica quais Disciplinas Obrigatorias do curriculo foram eliminadas pelo usuario, e faz as correcoes necessarias para Equivalencias
 			// Aqui as disciplinas do semestre atual tambem contam como eliminadas
 			foreach($this->Disciplinas as $semestre => &$For_Deste_Semestre) {
@@ -208,7 +213,7 @@ class Arvore {
 							$s = array_search($sigla, $this->siglas_obrigatorias);
 							unset($this->siglas_obrigatorias[$s]); // Remove do Curriculo a Obrigatoria que nao foi cursada
 							$this->siglas_por_equivalencia[] = $sigla;
-							$this->creditos_totais -= $For_Disciplina->getCreditos();
+							$this->creditos_totais -= $this->Creditos($For_Disciplina);
 						} else {
 							$this->siglas_todas_eliminadas[] = $sigla;
 						}
@@ -217,12 +222,12 @@ class Arvore {
 						}
 						foreach($Cursou[0] as &$Disc) {
 							if(isset($equivalencias_adicionadas[$Disc[0]->getSigla()]) === false) { // Para corrigir casos que 1 Disciplina vale por 2 do Curriculo!
-								$this->creditos_feitos += $Disc[0]->getCreditos();
+								$this->creditos_feitos += $this->Creditos($Disc[0]);
 								if($Disc[1] === true) // Foi por Proficiencia
-									$this->creditos_proficiencia += $Disc[0]->getCreditos();
+									$this->creditos_proficiencia += $this->Creditos($Disc[0]);
 								if($Cursou[1] === true) { // Foi por Equivalencia
 									$this->siglas_obrigatorias[] = $Disc[0]->getSigla();
-									$this->creditos_totais += $Disc[0]->getCreditos();
+									$this->creditos_totais += $this->Creditos($Disc[0]);
 								}
 								$equivalencias_adicionadas[$Disc[0]->getSigla()] = true;
 							}
@@ -242,10 +247,12 @@ class Arvore {
 
 			// Percorre a lista de disciplinas eliminadas do usuario em busca de possiveis Eletivas
 			foreach($this->Eliminadas as $Eliminada) {
+				if($Eliminada->getParcial(false) === true) // Reprovou: nao cumpre eletiva
+					continue;
 				if(in_array($Eliminada->getDisciplina()->getSigla(false), $this->siglas_obrigatorias) === false)
 					$Possiveis_Eletivas[$Eliminada->getDisciplina()->getSigla(false)] = $Eliminada;
 				if(($Eliminada->getProficiencia() === true) && (!isset($equivalencias_adicionadas[$Eliminada->getDisciplina()->getSigla(false)])))
-					$this->creditos_proficiencia += $Eliminada->getDisciplina()->getCreditos();
+					$this->creditos_proficiencia += $this->Creditos($Eliminada->getDisciplina());
 			}
 			// Organiza a lista de possiveis Eletivas em ordem decrescente de creditos e de periodos
 			uasort($Possiveis_Eletivas, array("GDE\\UsuarioEliminada", "Ordenar_Creditos"));
@@ -262,7 +269,7 @@ class Arvore {
 				//echo "\n".$sigla." possivel eletiva (".count($Possiveis_Eletivas)." restantes): ";
 				if(in_array($sigla, $this->siglas_eletivas))
 					continue;
-				$Elimina = $Eliminada->Elimina_Eletiva($this->Eletivas_Faltantes, $Possiveis_Eletivas, $this->creditos_eletivas_fantantes, $lconjuntos);
+				$Elimina = $Eliminada->Elimina_Eletiva($this->Eletivas_Faltantes, $Possiveis_Eletivas, $this->creditos_eletivas_fantantes, $lconjuntos, $this->catalogo);
 				if($Elimina !== false) {
 					//echo "<br>\nEletiva '".$Elimina['eliminada']."' (".$Elimina['sobraram'].") eliminada com '".implode(', ', $Elimina['siglas'])."' (".$Elimina['creditos'].")!";
 					$this->siglas_eletivas = array_merge($this->siglas_eletivas, $Elimina['siglas']);
@@ -300,8 +307,8 @@ class Arvore {
 
 				// Remove deste semestre os creditos que ainda estao sendo cursados
 				if((in_array($sigla, $this->siglas_obrigatorias) === true) || (in_array($sigla, $this->siglas_eletivas) === true)) { // Nao eh extra-curricular
-					$this->creditos_feitos -= $For_Mtr->getDisciplina()->getCreditos();
-					$this->creditos_atuais += $For_Mtr->getDisciplina()->getCreditos();
+					$this->creditos_feitos -= $this->Creditos($For_Mtr->getDisciplina());
+					$this->creditos_atuais += $this->Creditos($For_Mtr->getDisciplina());
 				}
 			}
 
@@ -310,7 +317,7 @@ class Arvore {
 				foreach($Deste_Semestre as $Disciplina) {
 					$sigla = $Disciplina->getSigla();
 					if(($sigla != Curriculo::ELETIVA) && ($sigla != Curriculo::LINGUAS) && (in_array($sigla, $this->siglas_atuais) === false))
-						$this->creditos_faltantes_futuros += $Disciplina->getCreditos();
+						$this->creditos_faltantes_futuros += $this->Creditos($Disciplina);
 				}
 			}
 			foreach($this->Eletivas_Faltantes as $Elet)
@@ -356,7 +363,9 @@ class Arvore {
 	}
 
 	public static function OrdenaEletivas($a, $b) {
-		return ($a->getTipo() - $b->getTipo());
+		$tipo = $a->getTipo() - $b->getTipo();
+		// Entre as semi-livres, a mais especifica primeiro: 'MC---' antes de 'M----'
+		return ($tipo != 0) ? $tipo : ($a->getCuringas() - $b->getCuringas());
 	}
 
 	private static function imagelinethick($image, $x1, $y1, $x2, $y2, $color, $thick = 1) {
@@ -497,25 +506,23 @@ class Arvore {
 	}
 
 	private function Prepara_Desenho() {
-		$this->creditos_eletivas_atuais = 0;
-
 		if($this->completa === false) {
-			// Conta quantos creditos de eletivas atuais estao sendo cursados
+			// Mostra as eletivas que estao sendo cursadas no ultimo semestre
 			foreach($this->Atuais as $Atual) {
 				if(in_array($Atual->getDisciplina()->getSigla(), $this->siglas_eletivas)) {
-					$this->creditos_eletivas_atuais += $Atual->getDisciplina()->getCreditos();
 					$Nova = new Disciplina();
 					$Nova->markReadOnly();
 					$Nova->setSigla($Atual->getSigla());
 					$Nova->setNome($Atual->getDisciplina()->getNome());
-					$Nova->setCreditos($Atual->getDisciplina()->getCreditos());
+					$Nova->setCreditos($this->Creditos($Atual->getDisciplina()));
 					$this->Disciplinas[$this->numero_semestres][] = $Nova;
 					$this->siglas_atuais[] = $Atual->getSigla();
 				}
 			}
 
 			// Determina o numero de creditos de eletivas restantes por semestre, retirando as eletivas ja cursadas
-			$tira = $this->creditos_eletivas_eliminados + $this->creditos_eletivas_atuais;
+			// (as que estao sendo cursadas ja entraram em creditos_eletivas_eliminados)
+			$tira = $this->creditos_eletivas_eliminados;
 			foreach($this->creditos_eletivas as $semestre => $creditos) {
 				if($tira <= 0)
 					break;
@@ -550,6 +557,7 @@ class Arvore {
 		}
 
 		// Pega todos os pre-requisitos das Disciplinas
+		Disciplina::Carregar_Pre_Requisitos(array_merge(array(), ...array_values($this->Disciplinas)), $this->catalogo);
 		foreach($this->Disciplinas as &$For_Deste_Semestre) {
 			foreach($For_Deste_Semestre as &$For_Disciplina) {
 				if(($this->completa === true) || ($this->Usuario->Pode_Cursar($For_Disciplina) === false))
@@ -610,7 +618,7 @@ class Arvore {
 		foreach($this->Disciplinas as $semestre => $Lista) {
 			$creditos[$semestre] = 0;
 			foreach($Lista as $Disciplina) {
-				$creditos[$semestre] += $Disciplina->getCreditos();
+				$creditos[$semestre] += $this->Creditos($Disciplina);
 				$this->posicoes[$Disciplina->getSigla()] = array($em_x, $em_y);
 				$atual = (in_array($Disciplina->getSigla(), $this->siglas_atuais));
 				$funds[$Disciplina->getSigla()] = ($atual) ? $fundo_preto : $fundos[$c];
@@ -620,7 +628,7 @@ class Arvore {
 				//imagefilledellipse($im, $em_x, $em_y, $consts['largura'], $consts['altura'], $cors[$Disciplina->getSigla()]); // Desenha o retangulo da disciplina
 				imagecopy($im, $funds[$Disciplina->getSigla()], $em_x, $em_y, 0, 0, 90, 30); // Desenha o retangulo da disciplina
 				$eh_eletiva = (in_array($Disciplina->getSigla(), $this->siglas_eletivas));
-				imagestring($im, 5, $em_x-(($Disciplina->getCreditos() > 9) ? 4 : 0)+(($eh_eletiva) ? 7 : 10), $em_y+7, $Disciplina->getSigla()."(".$Disciplina->getCreditos().")".(($eh_eletiva) ? "*" : ""), ($atual) ? $branco : $preto); // Escreve a sigla da disciplina
+				imagestring($im, 5, $em_x-(($this->Creditos($Disciplina) > 9) ? 4 : 0)+(($eh_eletiva) ? 7 : 10), $em_y+7, $Disciplina->getSigla()."(".$this->Creditos($Disciplina).")".(($eh_eletiva) ? "*" : ""), ($atual) ? $branco : $preto); // Escreve a sigla da disciplina
 
 				$em_x += $consts['largura'] + $consts['dist_x'];
 				$c++;
@@ -831,7 +839,7 @@ class Arvore {
 			$i++;
 			$url = Disciplina::URL_Disciplina($Eliminada->getDisciplina()->getId(), $sigla);
 			$eli_periodo = ($Eliminada->getPeriodo(false) !== null) ? $Eliminada->getPeriodo()->getNome(true) : Periodo::PERIODO_DESCONHECIDO_DAC;
-			$ret .= "  <a href=\"".$url."\" class=\"sigla\" title=\"".$Eliminada->getDisciplina()->getNome(true)."\" target=\"_blank\">".$sigla."</a>(".(sprintf("%02d", $Eliminada->getDisciplina()->getCreditos(true))).")".$this->getTipo($sigla, true).' '.$eli_periodo; //  MC102S06+  9,2150 4 1S07
+			$ret .= "  <a href=\"".$url."\" class=\"sigla\" title=\"".$Eliminada->getDisciplina()->getNome(true)."\" target=\"_blank\">".$sigla."</a>(".(sprintf("%02d", $this->Creditos($Eliminada->getDisciplina(), true))).")".$this->getTipo($sigla, true).' '.$eli_periodo; //  MC102S06+  9,2150 4 1S07
 			if($i % 4 == 0) $ret .= "<br />"; // normal eh 3
 		}
 
@@ -844,7 +852,7 @@ class Arvore {
 				$sigla = $Disciplina->getSigla(true);
 				if(($sigla != Curriculo::ELETIVA) && ($sigla != Curriculo::LINGUAS) && (in_array($sigla, $this->siglas_atuais) === false)) {
 					$url = Disciplina::URL_Disciplina($Disciplina->getId(), $Disciplina->getSigla(false));
-					$ret .= "  <a href=\"".$url."\" class=\"sigla\" title=\"".$Disciplina->getNome(true)."\" target=\"_blank\">".$Disciplina->getSigla(true)."</a>(".(sprintf("%02d", $Disciplina->getCreditos(false))).")";
+					$ret .= "  <a href=\"".$url."\" class=\"sigla\" title=\"".$Disciplina->getNome(true)."\" target=\"_blank\">".$Disciplina->getSigla(true)."</a>(".(sprintf("%02d", $this->Creditos($Disciplina))).")";
 					$i++;
 					if($i % 7 == 0) $ret .= "\r\n";
 				}
@@ -865,7 +873,7 @@ class Arvore {
 				$ret .= "  Obter ".(($creditos<10)?' ':null).$creditos." Cr&eacute;dito(s) dentre a(s) seguinte(s) disciplina(s): ";
 				foreach($Elet->getConjuntos() as $Falta) {
 					$url = Disciplina::URL_Disciplina($Falta->getDisciplina()->getId(), $Falta->getSigla(false));
-					$ret .= "  <a href=\"".$url."\" class=\"sigla\" title=\"".$Falta->getDisciplina()->getNome(true)."\" target=\"_blank\">".$Falta->getSigla(true)."</a>(".(($Falta->getDisciplina()->getCreditos() > 0)?(sprintf("%02d", $Falta->getDisciplina()->getCreditos(false))):'??').")";
+					$ret .= "  <a href=\"".$url."\" class=\"sigla\" title=\"".$Falta->getDisciplina()->getNome(true)."\" target=\"_blank\">".$Falta->getSigla(true)."</a>(".(($this->Creditos($Falta->getDisciplina()) > 0)?(sprintf("%02d", $this->Creditos($Falta->getDisciplina()))):'??').")";
 					$i++;
 					if($i % 4 == 0) $ret .= "\r\n                                                             ";
 				}
@@ -879,7 +887,7 @@ class Arvore {
 		if($this->completa === false) {
 			$i = 0;
 			foreach($this->Atuais as $Atual) {
-				$ret .= "  <a href=\"".CONFIG_URL."oferecimento/".$Atual->getID()."\" class=\"sigla\" title=\"".$Atual->getDisciplina()->getNome()."\" target=\"_blank\">".$Atual->getDisciplina()->getSigla(true).$Atual->getTurma(true)."</a>(".(sprintf("%02d", $Atual->getDisciplina()->getCreditos(false))).")".$this->getTipo($Atual->getSigla(true), true);
+				$ret .= "  <a href=\"".CONFIG_URL."oferecimento/".$Atual->getID()."\" class=\"sigla\" title=\"".$Atual->getDisciplina()->getNome()."\" target=\"_blank\">".$Atual->getDisciplina()->getSigla(true).$Atual->getTurma(true)."</a>(".(sprintf("%02d", $this->Creditos($Atual->getDisciplina()))).")".$this->getTipo($Atual->getSigla(true), true);
 				$i++;
 				if($i % 6 == 0) $ret .= "\r\n";
 			}
@@ -928,6 +936,22 @@ class Arvore {
 
 	public function getSiglas_Atuais() {
 		return $this->siglas_atuais;
+	}
+
+	/**
+	 * Creditos
+	 *
+	 * Creditos de $Disciplina no catalogo do aluno. A arvore usa sempre esta
+	 * regra, inclusive para as matriculas atuais: elas entram como cursadas e
+	 * depois sao descontadas (creditos_feitos/creditos_atuais), entao somar e
+	 * subtrair com regras diferentes desequilibraria as contas.
+	 *
+	 * @param Disciplina $Disciplina
+	 * @param bool $html
+	 * @return int|string|null
+	 */
+	private function Creditos(Disciplina $Disciplina, $html = false) {
+		return $Disciplina->getCreditos($html, false, $this->catalogo);
 	}
 
 	public function getCreditos_Totais() {

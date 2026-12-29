@@ -16,6 +16,9 @@ namespace GDE;
  * arquivo, que e publico).
  */
 class DAC_Token {
+	// Quanto o relogio da DAC pode estar adiantado em relacao ao nosso, em segundos
+	const TOLERANCIA_RELOGIO = 300;
+
 	/**
 	 * @param $time
 	 * @param $matricula
@@ -32,19 +35,35 @@ class DAC_Token {
 	}
 
 	/**
+	 * Hash
+	 *
+	 * So o hash do token, em minusculas. E por ele que o controle de token ja
+	 * usado compara, porque Validar() aceita variacoes no resto.
+	 *
+	 * @param string $token
+	 * @return string
+	 */
+	public static function Hash($token) {
+		return strtolower(substr((string)$token, 0, 40));
+	}
+
+	/**
 	 * Valida o token fornecido pela DAC
+	 *
+	 * Recusa o token vencido e o de horario futuro, fora a TOLERANCIA_RELOGIO.
 	 *
 	 * @param string $token O token fornecido pela DAC
 	 * @return array
 	 */
 	public static function Validar($token) {
-		if((!is_string($token)) || (strlen($token) < 61))
+		if((!is_string($token)) || (strlen($token) < 61) || (!ctype_digit(substr($token, 40, 20))))
 			return array(false, 0, 0);
 		$auth = substr($token, 0, 40);
 		$time = intval(substr($token, 40, 10));
 		$matricula = intval(substr($token, 50, 10));
 		$tipo = $token[60];
-		$valido = (time() - $time <= DAC::VALIDADE_TOKEN);
+		$idade = time() - $time;
+		$valido = (($idade <= DAC::VALIDADE_TOKEN) && ($idade >= -self::TOLERANCIA_RELOGIO));
 		$esperado = self::Gerar($time, $matricula, $tipo, false);
 		// $esperado === null significa CONFIG_DAC_TOKEN_SALT ausente: recusa
 		// explicitamente, sem cair na comparacao (null == '' e true em PHP)

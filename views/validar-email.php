@@ -16,6 +16,7 @@ if((!empty($_GET['id'])) && (!empty($_GET['token']))) {
 	} else {
 		echo "Token ou ID inv&aacute;lido!";
 	}
-}
+} else
+	echo "Este link est&aacute; incompleto. Pe&ccedil;a um novo email de valida&ccedil;&atilde;o em <a href=\"".CONFIG_URL."editar-perfil/\">Editar Perfil</a>.";
 ?>
 <p><a href="<?= CONFIG_URL; ?>">Ir para a p&aacute;gina principal</a></p>

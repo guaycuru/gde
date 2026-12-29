@@ -141,4 +141,23 @@ class EquivalenciasGDETest extends IntegrationTestCase {
 		foreach($Conjunto as $sigla => $D)
 			$this->assertSame($sigla, $D->getSigla(false));
 	}
+
+	/** O cron refaz as de uma disciplina sem tocar nas das outras (ex.: as extintas) */
+	public function testLimparEquivalenciasSoAfetaAPropriaDisciplina() {
+		$this->seed();
+		$Extinta = Disciplina::Por_Sigla('TT201', 'G', false);
+		foreach(array($this->MA211, $Extinta) as $Dona)
+			foreach($this->continencias('MA301')->EquivalenciasGDE($Dona) as $Equivalencia)
+				$Equivalencia->Save(false);
+		Base::_EM_Flush();
+		$ids = array($this->MA211->getId(), $Extinta->getId());
+		Base::_EM()->clear();
+
+		Disciplina::Load($ids[0])->Limpar_Equivalencias();
+		Base::_EM()->clear();
+
+		$this->assertCount(0, Disciplina::Load($ids[0])->Equivalencias(false));
+		$this->assertCount(1, Disciplina::Load($ids[1])->Equivalencias(false));
+		$this->assertSame(1, intval(Base::_EM()->getConnection()->fetchOne('SELECT COUNT(*) FROM gde_equivalencias_equivalentes')));
+	}
 }

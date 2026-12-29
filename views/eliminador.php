@@ -59,7 +59,11 @@ Selecione a op&ccedil;&atilde;o apropriada para cada uma delas, para que sua &aa
 	<div id="menuAccordion" class="ui-accordion ui-widget ui-helper-reset">
 
 		<?php
-		$siglas = array();
+		$siglas = $Cursadas = array();
+		$_Usuario->getAluno()->Carregar_Oferecimentos();
+		foreach($_Usuario->getAluno()->getOferecimentos() as $Oferecimento)
+			$Cursadas[] = $Oferecimento->getDisciplina(true);
+		Disciplina::Carregar_Equivalencias($Cursadas);
 		$Periodos = Periodo::Listar();
 		foreach($Periodos as $Periodo) {
 			$Oferecimentos = $_Usuario->getAluno()->getOferecimentos($Periodo->getID());

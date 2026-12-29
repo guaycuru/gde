@@ -52,6 +52,9 @@ class EquivalenciaEquivalente extends Base {
 	 */
 	protected $sigla;
 
+	// Disciplina vazia, quando nao temos a equivalente no DB
+	private $_vazia = null;
+
 	/**
 	 * @param bool $vazio
 	 * @return Disciplina|null
@@ -60,6 +63,9 @@ class EquivalenciaEquivalente extends Base {
 		if(parent::getDisciplina(false) !== null) {
 			return parent::getDisciplina();
 		}
+
+		if($this->_vazia !== null)
+			return ($vazio) ? $this->_vazia : null;
 
 		$Disciplina = Disciplina::Por_Sigla($this->getSigla(false), Disciplina::$NIVEIS_GRAD, $vazio);
 		if($Disciplina === null)
@@ -73,6 +79,7 @@ class EquivalenciaEquivalente extends Base {
 
 		if(($vazio === true) && ($Disciplina->getID() == null)) {
 			$Disciplina->setSigla($this->getSigla(false));
+			$this->_vazia = $Disciplina;
 		}
 
 		return $Disciplina;

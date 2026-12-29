@@ -6,9 +6,14 @@ define('TITULO', 'Amigos');
 
 require_once('../common/common.inc.php');
 
+$_Usuario->Carregar_Amigos();
 $Quase_Amigos = $_Usuario->getQuase_Amigos();
 $Autorizacoes = $_Usuario->getAmigos_Pendentes();
 $Amigos = $_Usuario->Amigos(true);
+$_ids = array();
+foreach(array_merge($Amigos->toArray(), $Quase_Amigos->toArray()) as $_Amigo)
+	$_ids[] = $_Amigo->getAmigo()->getID();
+Aluno::Carregar_Por_Usuarios($_ids);
 
 ?>
 <script type="text/javascript">
@@ -139,7 +144,7 @@ $i = 0;
 		$Aluno = $Auth->getUsuario()->getAluno();
 		?>
 		<tr>
-			<td><a href="Perfil.php?l=<?= $Auth->getUsuario()->getLogin(); ?>"><?= $Auth->getUsuario(true)->getNome_Completo(true); ?></a></td>
+			<td><a href="Perfil.php?l=<?= rawurlencode((string)$Auth->getUsuario()->getLogin(false)); ?>"><?= $Auth->getUsuario(true)->getNome_Completo(true); ?></a></td>
 			<td><?= $Aluno->getRA(true); ?></td>
 			<td><?= $Aluno->getNivel(true); ?></td>
 			<td><?= ($Aluno->getCurso(false) !== null) ? $Aluno->getCurso()->getNome(true) : '-'; ?> (<?= ($Aluno->getCurso(false) !== null) ? $Aluno->getCurso()->getNumero(true) : '?'; ?>)</td>

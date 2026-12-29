@@ -2,7 +2,10 @@
 
 namespace GDE\Tests\Unit;
 
+use GDE\Disciplina;
+use GDE\Periodo;
 use GDE\Usuario;
+use GDE\UsuarioEliminada;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -150,5 +153,80 @@ class UsuarioTest extends TestCase {
 		$U->setFoto('abc123');
 		$this->assertSame(CONFIG_URL.'web/fts/abc123.jpg', $U->getFoto(false, false, true));
 		$this->assertSame(CONFIG_URL.'web/fts/abc123_th.jpg', $U->getFoto(false, true, true));
+	}
+
+	public static function loginProvider() {
+		return array(
+			array('fulano', true),
+			array('fulano.de-tal_42', true),
+			array('"><script src=//x.io></script>', false),
+			array("fulano\n", false),
+			array('jo\u{e3}o', false),
+			array('com espaco', false),
+			array('', false),
+			array(null, false),
+			array(array('fulano'), false),
+		);
+	}
+
+	#[DataProvider('loginProvider')]
+	public function testLoginValido($login, $esperado) {
+		$this->assertSame($esperado, Usuario::Login_Valido($login));
+	}
+
+	private function disciplina($id, $sigla) {
+		$D = new Disciplina();
+		$D->setId_Disciplina($id);
+		$D->setSigla($sigla);
+		return $D;
+	}
+
+	private function eliminada(Disciplina $D, $parcial, ?Periodo $P = null) {
+		$UE = new UsuarioEliminada();
+		$UE->setDisciplina($D);
+		$UE->setParcial($parcial);
+		if($P !== null)
+			$UE->setPeriodo($P);
+		return $UE;
+	}
+
+	private function comEliminadas(array $Eliminadas) {
+		$U = new Usuario();
+		$U->setEliminadas($Eliminadas, false);
+		return $U;
+	}
+
+	// Quem reprovou (parcial) e refaz a disciplina tem os dois registros, e o
+	// parcial vem antes: so ele era olhado, e o CP podia ate ficar negativo
+	public function testEliminadaCompletaTemPrecedenciaSobreAParcial() {
+		$MC102 = $this->disciplina(1, 'MC102');
+		$Parcial = $this->eliminada($MC102, true, Periodo::Novo(2023, 1));
+		$Completa = $this->eliminada($MC102, false, Periodo::Novo(2024, 1));
+		$U = $this->comEliminadas(array($Parcial, $Completa));
+
+		$this->assertSame($Completa, $U->Eliminada($MC102, false, true));
+		$this->assertSame($Completa, $U->Eliminada($MC102, true, true));
+		// Antes de a completa existir, vale a parcial
+		$Ate = Periodo::Novo(2023, 2);
+		$this->assertFalse($U->Eliminada($MC102, false, true, $Ate));
+		$this->assertSame($Parcial, $U->Eliminada($MC102, true, true, $Ate));
+	}
+
+	public function testEliminadaSoParcial() {
+		$MC102 = $this->disciplina(1, 'MC102');
+		$Parcial = $this->eliminada($MC102, true);
+		$U = $this->comEliminadas(array($Parcial));
+
+		$this->assertFalse($U->Eliminada($MC102, false, true));
+		$this->assertSame($Parcial, $U->Eliminada($MC102, true, true));
+		$this->assertFalse($U->Eliminada($this->disciplina(2, 'MA111'), true, true));
+	}
+
+	public function testErroSenhaNova() {
+		$this->assertFalse(Usuario::Erro_Senha_Nova('12345678', '12345678'));
+		$this->assertFalse(Usuario::Erro_Senha_Nova('ação boa', 'ação boa'), 'conta caracteres, nao bytes');
+		$this->assertStringContainsString('conferem', Usuario::Erro_Senha_Nova('12345678', '12345679'));
+		$this->assertStringContainsString('conferem', Usuario::Erro_Senha_Nova(array('12345678'), array('12345678')));
+		$this->assertStringContainsString('8 caracteres', Usuario::Erro_Senha_Nova('ação bo', 'ação bo'));
 	}
 }

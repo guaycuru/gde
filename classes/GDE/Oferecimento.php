@@ -113,6 +113,17 @@ class Oferecimento extends Base {
 	protected $fechado = false;
 
 	/**
+	 * Creditos da disciplina no catalogo desta turma (ACATDISC na DAC), que
+	 * pode ser diferente do valor atual da disciplina. NULL nas turmas
+	 * importadas antes desta coluna existir: aí vale o da disciplina.
+	 *
+	 * @var integer|null
+	 *
+	 * @ORM\Column(type="smallint", options={"unsigned"=true}, nullable=true)
+	 */
+	protected $creditos;
+
+	/**
 	 * @var string
 	 *
 	 * @ORM\Column(type="string", nullable=true)
@@ -213,7 +224,7 @@ class Oferecimento extends Base {
 			$jns[] = "JOIN O.disciplina AS DI";
 		if(!empty($param['nome'])) {
 			$qrs[] = "DI.nome LIKE :nome";
-			$param['nome'] = '%'.$param['nome'].'%';
+			$param['nome'] = '%'.str_replace(' ', '%', $param['nome']).'%';
 		}
 		if(!empty($param['creditos']))
 			$qrs[] = "DI.creditos = :creditos";
@@ -227,8 +238,10 @@ class Oferecimento extends Base {
 		}
 		if(isset($param['turma']))
 			$qrs[] = "O.turma = :turma";
-		if(!empty($param['professor']))
+		if(!empty($param['professor'])) {
 			$qrs[] = "P.nome LIKE :professor";
+			$param['professor'] = '%'.str_replace(' ', '%', $param['professor']).'%';
+		}
 		if(!empty($param['professor']) || ($ordem == "P.nome ASC") || ($ordem == "P.nome DESC"))
 			$jns[] = "JOIN O.professores AS P";
 		if((!empty($param['dia'])) || (!empty($param['horario'])) || (!empty($param['sala'])))
@@ -279,89 +292,53 @@ class Oferecimento extends Base {
 		// ToDo: Pegar nome da tabela das annotations
 		$limit = intval($limit);
 		$start = intval($start);
-		if((preg_match('/^[a-z ]{2}\d{3}$/i', $q) > 0) || (mb_strlen($q) < CONFIG_FT_MIN_LENGTH)) {
-			$extra_join = "";
-			if($ordem == null || $ordem == '`rank` ASC' || $ordem == '`rank` DESC') {
-				$ordem = ($ordem != '`rank` DESC')
-					? 'O.`id_periodo` ASC, DI.`sigla` DESC, O.`turma` DESC'
-					: 'O.`id_periodo` DESC, DI.`sigla` ASC, O.`turma` ASC';
-			} elseif($ordem == "P.nome ASC" || $ordem == "P.nome DESC")
-				$extra_join = " JOIN `gde_r_oferecimentos_professores` AS OP ON (OP.`id_oferecimento` = O.`id_oferecimento`) JOIN `gde_professores` AS P ON (P.`id_professor` = OP.`id_professor`) ";
-			elseif(($ordem == "DI.sigla ASC") || ($ordem == "DI.sigla DESC")) {
-				$ordem = ($ordem != "DI.sigla DESC")
-					? "DI.`sigla` ASC, O.`turma` ASC"
-					: "DI.`sigla` DESC, O.`turma` DESC";
-			} else
-				$extra_join = "";
-			if($total !== null)
-				$sqlt = "SELECT COUNT(*) AS `total` FROM `gde_oferecimentos` AS O INNER JOIN `gde_disciplinas` AS DI ON (O.`id_disciplina` = DI.`id_disciplina`)" . $extra_join . " WHERE DI.`sigla` LIKE :q";
-			$sql = "SELECT O.* FROM `gde_oferecimentos` AS O INNER JOIN `gde_disciplinas` AS DI ON (O.`id_disciplina` = DI.`id_disciplina`)" . $extra_join . " WHERE DI.`sigla` LIKE :q ORDER BY " . $ordem;
-			if($limit > 0) {
-				if($start > 0)
-					$sql .= " LIMIT " . $start . "," . $limit;
-				else
-					$sql .= " LIMIT " . $limit;
-			}
-			$q = $q . '%';
-		} elseif(CONFIG_FTS_ENABLED === false) {
-			if($ordem == null || $ordem == '`rank` ASC' || $ordem == '`rank` DESC') {
-				$ordem = ($ordem != '`rank` DESC')
-					? 'O.`id_periodo` ASC, DI.`sigla` DESC, O.`turma` DESC'
-					: 'O.`id_periodo` DESC, DI.`sigla` ASC, O.`turma` ASC';
-			} elseif(($ordem == "DI.sigla ASC") || ($ordem == "DI.sigla DESC")) {
-				$ordem = ($ordem != "DI.sigla DESC")
-					? "DI.`sigla` ASC, O.`turma` ASC"
-					: "DI.`sigla` DESC, O.`turma` DESC";
-			}
-			if($total !== null)
-				$sqlt = "SELECT COUNT(*) AS `total` FROM `gde_oferecimentos` AS O INNER JOIN `gde_disciplinas` AS DI ON (O.`id_disciplina` = DI.`id_disciplina`) LEFT JOIN `gde_r_oferecimentos_professores` AS OP ON (OP.`id_oferecimento` = O.`id_oferecimento`) LEFT JOIN `gde_professores` AS P ON (P.`id_professor` = OP.`id_professor`) WHERE DI.`sigla` LIKE :q OR DI.`nome` LIKE :q OR P.`nome` LIKE :q";
-			$sql = "SELECT O.* FROM `gde_oferecimentos` AS O INNER JOIN `gde_disciplinas` AS DI ON (O.`id_disciplina` = DI.`id_disciplina`) LEFT JOIN `gde_r_oferecimentos_professores` AS OP ON (OP.`id_oferecimento` = O.`id_oferecimento`) LEFT JOIN `gde_professores` AS P ON (P.`id_professor` = OP.`id_professor`) WHERE DI.`sigla` LIKE :q OR DI.`nome` LIKE :q OR P.`nome` LIKE :q ORDER BY " . $ordem;
-			if($limit > 0) {
-				if($start > 0)
-					$sql .= " LIMIT " . $start . "," . $limit;
-				else
-					$sql .= " LIMIT " . $limit;
-			}
-			$q = '%' . str_replace(' ', '%', $q) . '%';
+		$por_sigla = ((preg_match('/^[a-z ]{2}\d{3}$/i', $q) > 0) || (mb_strlen($q) < CONFIG_FT_MIN_LENGTH));
+		$com_rank = (($por_sigla === false) && (CONFIG_FTS_ENABLED !== false));
+
+		// Uma turma pode ter varios professores: a tabela deles nunca entra num JOIN
+		// direto, senao a mesma turma sai repetida e a contagem e as paginas furam
+		$professores = " FROM `gde_r_oferecimentos_professores` AS OP INNER JOIN `gde_professores` AS P ON (P.`id_professor` = OP.`id_professor`) ";
+		$sentido = (($ordem !== null) && (substr($ordem, -5) == ' DESC')) ? 'DESC' : 'ASC';
+		if($ordem == "DI.sigla ASC" || $ordem == "DI.sigla DESC")
+			$ordem = "DI.`sigla` ".$sentido.", O.`turma` ".$sentido;
+		elseif($ordem == "DI.nome ASC" || $ordem == "DI.nome DESC")
+			$ordem = "DI.`nome` ".$sentido;
+		elseif($ordem == "P.nome ASC" || $ordem == "P.nome DESC")
+			$ordem = "(SELECT MIN(P.`nome`)".$professores."WHERE OP.`id_oferecimento` = O.`id_oferecimento`) ".$sentido;
+		else {
+			if($com_rank)
+				$rank = ($ordem == null || $ordem == '`rank` DESC') ? "F.`rank` DESC, " : "F.`rank` ASC, ";
+			else
+				$rank = "";
+			$ordem = (($ordem == '`rank` DESC') || (($com_rank) && ($ordem == null)))
+				? $rank."O.`id_periodo` DESC, DI.`sigla` ASC, O.`turma` ASC"
+				: $rank."O.`id_periodo` ASC, DI.`sigla` DESC, O.`turma` DESC";
+		}
+		$ordem .= ", O.`id_oferecimento` DESC"; // Desempate, para a paginacao ser estavel
+
+		$from = " FROM `gde_oferecimentos` AS O INNER JOIN `gde_disciplinas` AS DI ON (DI.`id_disciplina` = O.`id_disciplina`)";
+		if($por_sigla) {
+			$from .= " WHERE DI.`sigla` LIKE :q";
+			$q = $q.'%';
+		} elseif($com_rank === false) {
+			$from .= " WHERE DI.`sigla` LIKE :q OR DI.`nome` LIKE :q OR EXISTS (SELECT 1".$professores."WHERE OP.`id_oferecimento` = O.`id_oferecimento` AND P.`nome` LIKE :q)";
+			$q = '%'.str_replace(' ', '%', $q).'%';
 		} else {
 			$q = Util::String_FTS($q);
-			if($ordem == null || $ordem == '`rank` ASC' || $ordem == '`rank` DESC') {
-				$ordem = ($ordem != '`rank` DESC')
-					? "`rank` ASC, O.id_periodo ASC, O.`sigla` DESC, O.`turma` DESC"
-					: "`rank` DESC, O.`id_periodo` DESC, O.`sigla` ASC, O.`turma` ASC";
-				$extra_select1 = ", MATCH(P.`nome`) AGAINST(:q) AS `rank`, DI.`sigla` AS `sigla`";
-				$extra_select2 = ", MATCH(DI.`sigla`, DI.`nome`) AGAINST(:q) AS `rank`, DI.`sigla` AS `sigla`";
-				$extra_join1 = "JOIN `gde_disciplinas` AS DI ON (O.`id_disciplina` = DI.`id_disciplina`) ";
-				$extra_join2 = "JOIN `gde_r_oferecimentos_professores` AS OP ON (OP.`id_oferecimento` = O.`id_oferecimento`) JOIN `gde_professores` AS P ON (P.`id_professor` = OP.`id_professor`) ";
-			} elseif($ordem == "DI.nome ASC" || $ordem == "DI.nome DESC") {
-				$extra_select1 = $extra_select2 = ", DI.`nome` AS `disciplina`";
-				$extra_join1 = "JOIN `gde_disciplinas` AS DI ON (O.`id_disciplina` = DI.`id_disciplina`) ";
-				$extra_join2 = "";
-				$ordem = ($ordem != "DI.nome DESC") ? "O.`disciplina` ASC" : "O.`disciplina` DESC";
-			} elseif($ordem == "P.nome ASC" || $ordem == "P.nome DESC") {
-				$extra_select1 = $extra_select2 = ", P.`nome` AS `professor`";
-				$extra_join1 = "";
-				$extra_join2 = "JOIN `gde_r_oferecimentos_professores` AS OP ON (OP.`id_oferecimento` = O.`id_oferecimento`) JOIN `gde_professores` AS P ON (P.`id_professor` = OP.`id_professor`) ";
-				$ordem = ($ordem != "P.nome DESC")
-					? "O.`professor` ASC" : "O.`professor` DESC";
-			} elseif(($ordem == "DI.sigla ASC") || ($ordem == "DI.sigla DESC")) {
-				$extra_select1 = $extra_select2 = ", DI.`sigla` AS `sigla`";
-				$extra_join1 = "JOIN `gde_disciplinas` AS DI ON (O.`id_disciplina` = DI.`id_disciplina`) ";
-				$ordem = ($ordem != "DI.sigla DESC")
-					? "O.`sigla` ASC, O.`turma` ASC"
-					: "O.`sigla` DESC, O.`turma` DESC";
-				$extra_join2 = "";
-			} else
-				$extra_select1 = $extra_select2 = $extra_join1 = $extra_join2 = "";
-			if($total !== null)
-				$sqlt = "SELECT A.`total` + B.`total` AS `total` FROM (SELECT COUNT(*) AS total FROM `gde_oferecimentos` AS O INNER JOIN `gde_r_oferecimentos_professores` AS OP ON (OP.`id_oferecimento` = O.`id_oferecimento`) INNER JOIN `gde_professores` AS P ON (P.`id_professor` = OP.`id_professor`) WHERE MATCH(P.`nome`) AGAINST(:q IN BOOLEAN MODE)) AS A, (SELECT COUNT(*) AS `total` FROM `gde_oferecimentos` AS O INNER JOIN `gde_disciplinas` AS DI ON (DI.`id_disciplina` = O.`id_disciplina`) WHERE MATCH(DI.`sigla`, DI.`nome`) AGAINST(:q IN BOOLEAN MODE)) AS B";
-			$sql = "SELECT O.* FROM ((SELECT O.*".$extra_select1." FROM `gde_oferecimentos` AS O ".$extra_join1."INNER JOIN `gde_r_oferecimentos_professores` AS OP ON (OP.`id_oferecimento` = O.`id_oferecimento`) INNER JOIN `gde_professores` AS P ON (P.`id_professor` = OP.`id_professor`) WHERE MATCH(P.`nome`) AGAINST(:q IN BOOLEAN MODE)) UNION ALL (SELECT O.*".$extra_select2." FROM `gde_oferecimentos` AS O ".$extra_join2."INNER JOIN `gde_disciplinas` AS DI ON (DI.`id_disciplina` = O.`id_disciplina`) WHERE MATCH(DI.`sigla`, DI.`nome`) AGAINST(:q IN BOOLEAN MODE))) AS O ORDER BY ".$ordem;
-			if($limit > 0) {
-				if($start > 0)
-					$sql .= " LIMIT ".$start.",".$limit;
-				else
-					$sql .= " LIMIT ".$limit;
-			}
+			$from .= " INNER JOIN (SELECT X.`id_oferecimento`, MAX(X.`rank`) AS `rank` FROM (".
+				"(SELECT OP.`id_oferecimento`, MATCH(P.`nome`) AGAINST(:q) AS `rank`".$professores."WHERE MATCH(P.`nome`) AGAINST(:q IN BOOLEAN MODE)) ".
+				"UNION ALL ".
+				"(SELECT O2.`id_oferecimento`, MATCH(D2.`sigla`, D2.`nome`) AGAINST(:q) AS `rank` FROM `gde_oferecimentos` AS O2 INNER JOIN `gde_disciplinas` AS D2 ON (D2.`id_disciplina` = O2.`id_disciplina`) WHERE MATCH(D2.`sigla`, D2.`nome`) AGAINST(:q IN BOOLEAN MODE))".
+				") AS X GROUP BY X.`id_oferecimento`) AS F ON (F.`id_oferecimento` = O.`id_oferecimento`)";
+		}
+		if($total !== null)
+			$sqlt = "SELECT COUNT(*) AS `total`".$from;
+		$sql = "SELECT O.*".$from." ORDER BY ".$ordem;
+		if($limit > 0) {
+			if($start > 0)
+				$sql .= " LIMIT ".$start.",".$limit;
+			else
+				$sql .= " LIMIT ".$limit;
 		}
 
 		if($total !== null) {
@@ -384,6 +361,61 @@ class Oferecimento extends Base {
 	}
 
 	/**
+	 * Fechar_Ausentes
+	 *
+	 * Fecha as turmas abertas do periodo que nao vieram da DAC (canceladas ou
+	 * renomeadas). Se faltarem muitas, o provavel e que a DAC veio incompleta, e
+	 * nenhuma e fechada. Se a turma voltar, a sincronizacao a reabre.
+	 *
+	 * @param int $id_periodo
+	 * @param integer[] $ids_vistos As que vieram
+	 * @return int|false Quantas foram fechadas, ou false se faltaram demais
+	 */
+	public static function Fechar_Ausentes($id_periodo, array $ids_vistos) {
+		$abertas = array_column(self::_EM()->createQuery('SELECT O.id_oferecimento AS id FROM '.static::class.' O WHERE O.periodo = ?1 AND O.fechado = FALSE')
+			->setParameter(1, $id_periodo)
+			->getScalarResult(), 'id');
+		$ausentes = array_values(array_diff($abertas, $ids_vistos));
+		if(count($ausentes) == 0)
+			return 0;
+		if((count($ids_vistos) == 0) || (count($ausentes) > max(5, count($abertas) * 0.1)))
+			return false;
+		return self::_EM()->createQuery('UPDATE '.static::class.' O SET O.fechado = TRUE WHERE O.id_oferecimento IN (?1)')
+			->setParameter(1, $ausentes)
+			->execute();
+	}
+
+	/**
+	 * Por_Disciplinas
+	 *
+	 * Turmas de varias disciplinas num periodo, ja com docentes, horarios, salas
+	 * e reservas. Uma consulta por colecao, para nao multiplicar as linhas.
+	 *
+	 * @param integer[] $ids_disciplinas
+	 * @param integer $id_periodo
+	 * @return array Lista de Oferecimento, em ordem de turma, por id da disciplina
+	 */
+	public static function Por_Disciplinas(array $ids_disciplinas, $id_periodo) {
+		$Lista = array();
+		if(count($ids_disciplinas) == 0)
+			return $Lista;
+		$Oferecimentos = array();
+		// O usuario do docente (e a configuracao dele) vem junto porque o Doctrine buscaria um a um
+		foreach(array(
+			'O, D, P, U, C' => 'JOIN O.disciplina D LEFT JOIN O.professores P LEFT JOIN P.usuario U LEFT JOIN U.config C',
+			'O, H, S' => 'LEFT JOIN O.dimensoes H LEFT JOIN H.sala S',
+			'O, R, C' => 'LEFT JOIN O.reservas R LEFT JOIN R.curso C'
+		) as $campos => $joins)
+			$Oferecimentos = self::_EM()->createQuery('SELECT '.$campos.' FROM '.static::class.' O '.$joins.' WHERE O.disciplina IN (?1) AND O.periodo = ?2 ORDER BY O.turma ASC, O.id_oferecimento ASC')
+				->setParameter(1, array_values($ids_disciplinas))
+				->setParameter(2, $id_periodo)
+				->getResult();
+		foreach($Oferecimentos as $Oferecimento)
+			$Lista[$Oferecimento->getDisciplina()->getId()][] = $Oferecimento;
+		return $Lista;
+	}
+
+	/**
 	 * getSigla
 	 *
 	 * Retorna a sigla da Disciplina deste Oferecimento
@@ -395,6 +427,35 @@ class Oferecimento extends Base {
 		if($this->getDisciplina(false) === null)
 			return null;
 		return $this->getDisciplina()->getSigla($html);
+	}
+
+	/**
+	 * getCreditos_Turma
+	 *
+	 * @return int|null O valor gravado na turma, sem cair no da disciplina
+	 */
+	public function getCreditos_Turma() {
+		$creditos = parent::getCreditos(false);
+		return ($creditos !== null) ? intval($creditos) : null;
+	}
+
+	/**
+	 * getCreditos
+	 *
+	 * Os creditos que esta turma vale: os do catalogo dela, ou os da
+	 * disciplina se a turma e anterior a coluna.
+	 *
+	 * @param bool $html
+	 * @param bool $vazio Devolve Disciplina::CREDITOS_VAZIO em vez de null
+	 * @return int|string|null
+	 */
+	public function getCreditos($html = false, $vazio = false) {
+		$creditos = parent::getCreditos(false);
+		if($creditos !== null)
+			return ($html) ? htmlspecialchars(strval($creditos)) : $creditos;
+		if($this->getDisciplina(false) === null)
+			return (($html || $vazio) ? Disciplina::CREDITOS_VAZIO : null);
+		return $this->getDisciplina()->getCreditos($html, $vazio);
 	}
 
 	/**

@@ -5,6 +5,7 @@ namespace GDE;
 use Doctrine\Common\Collections\ArrayCollection;
 use Doctrine\Common\Collections\Criteria;
 use Doctrine\ORM\Mapping as ORM;
+use Doctrine\ORM\PersistentCollection;
 use Doctrine\ORM\Query\ResultSetMappingBuilder;
 
 /**
@@ -87,6 +88,19 @@ class Disciplina extends Base {
 	 * @ORM\Column(type="smallint", options={"unsigned"=true}, nullable=true)
 	 */
 	protected $creditos;
+
+	/**
+	 * Creditos por catalogo, so para disciplinas em que eles mudam: guarda
+	 * apenas os catalogos em que o valor muda, ex.: {"2015":4,"2023":2} quer
+	 * dizer 4 creditos de 2015 a 2022 e 2 de 2023 em diante. NULL quando os
+	 * creditos sao os mesmos em todos os catalogos (vale $creditos).
+	 * Preenchido por cron/dac_creditos.php.
+	 *
+	 * @var array|null
+	 *
+	 * @ORM\Column(type="json", nullable=true)
+	 */
+	protected $creditos_catalogos;
 
 	/**
 	 * @var string
@@ -176,6 +190,9 @@ class Disciplina extends Base {
 		self::PERIODICIDADE_AMBOS => "Os Dois Semestres do Ano",
 		self::PERIODICIDADE_CRITERIO => "A Crit&eacute;rio do Instituto"
 	);
+
+	// Pre-requisitos ja organizados, por catalogo (ver Carregar_Pre_Requisitos)
+	private $_pre_organizados = array();
 
 	const NOME_VAZIO = '(Desconhecido)';
 	const CREDITOS_VAZIO = '?';
@@ -278,8 +295,10 @@ class Disciplina extends Base {
 				$param['sigla'] = '%'.$param['sigla'].'%';
 			}
 		}
-		if(isset($param['nome']))
+		if(isset($param['nome'])) {
 			$qrs[] = "D.nome LIKE :nome";
+			$param['nome'] = '%'.str_replace(' ', '%', $param['nome']).'%';
+		}
 		if(isset($param['nivel'])) {
 			if(is_array($param['nivel']))
 				$qrs[] = "D.nivel IN (:nivel)";
@@ -300,7 +319,7 @@ class Disciplina extends Base {
 		$where = (count($qrs) > 0) ? " WHERE ".implode(" ".$tipo." ", $qrs) : "";
 
 		if($total !== null) {
-			$dqlt = "SELECT COUNT(DISTINCT D.sigla) FROM ".static::class." AS D ".$joins.$where;
+			$dqlt = "SELECT COUNT(DISTINCT D.id_disciplina) FROM ".static::class." AS D ".$joins.$where;
 			$queryt = self::_EM()->createQuery($dqlt)->setParameters($param);
 			if((!defined('FORCE_NO_CACHE')) && (defined('CONFIG_RESULT_CACHE')) && (CONFIG_RESULT_CACHE === true) && (RESULT_CACHE_AVAILABLE === true))
 				$queryt->enableResultCache(CONFIG_RESULT_CACHE_TTL);
@@ -421,16 +440,124 @@ class Disciplina extends Base {
 	 * @throws \Doctrine\ORM\Query\QueryException
 	 */
 	private static function Organiza_Pre_Conjuntos($Conjuntos) {
+		$siglas = array();
+		foreach($Conjuntos as $Conjunto)
+			foreach($Conjunto->getLista() as $Lista)
+				$siglas[$Lista->getSigla(false)] = $Lista->getSigla(false);
+		$Por_Sigla = self::Por_Siglas($siglas);
+
 		$Pre_Requisitos = array();
 		foreach($Conjuntos as $Conjunto) {
 			if(!isset($Pre_Requisitos[$Conjunto->getCatalogo(false)]))
 				$Pre_Requisitos[$Conjunto->getCatalogo(false)] = array();
 			$Pre_Requisitos[$Conjunto->getCatalogo(false)][$Conjunto->getID()] = array();
 			foreach($Conjunto->getLista() as $Lista) {
-				$Pre_Requisitos[$Conjunto->getCatalogo(false)][$Conjunto->getID()][] = array(Disciplina::Por_Sigla($Lista->getSigla(false), Disciplina::$NIVEIS_GRAD), $Lista->getParcial(), $Lista->getSigla(false));
+				$sigla = $Lista->getSigla(false);
+				$Pre_Requisitos[$Conjunto->getCatalogo(false)][$Conjunto->getID()][] = array($Por_Sigla[$sigla], $Lista->getParcial(), $sigla);
 			}
 		}
 		return $Pre_Requisitos;
+	}
+
+	/**
+	 * Por_Siglas
+	 *
+	 * Carrega as disciplinas de graduacao de varias siglas numa consulta so
+	 *
+	 * @param string[] $siglas
+	 * @return Disciplina[] Por sigla; as que nao temos no DB vem vazias, so com a sigla
+	 */
+	private static function Por_Siglas(array $siglas) {
+		$Por_Sigla = array();
+		if(count($siglas) == 0)
+			return $Por_Sigla;
+		foreach(self::FindBy(array('sigla' => array_values($siglas), 'nivel' => self::$NIVEIS_GRAD)) as $Disciplina)
+			$Por_Sigla[$Disciplina->getSigla(false)] = $Disciplina;
+		foreach($siglas as $sigla) {
+			if(isset($Por_Sigla[$sigla]))
+				continue;
+			$Disciplina = new self;
+			$Disciplina->markReadOnly();
+			$Disciplina->setSigla($sigla);
+			$Por_Sigla[$sigla] = $Disciplina;
+		}
+		return $Por_Sigla;
+	}
+
+	/**
+	 * Carregar_Pre_Requisitos
+	 *
+	 * Traz de uma vez os pre-requisitos de varias disciplinas de graduacao num
+	 * catalogo, com as equivalencias deles. Depois disto getPre_Requisitos() e
+	 * Usuario::Pode_Cursar() nao precisam ir ao banco para cada uma.
+	 *
+	 * @param Disciplina[] $Disciplinas
+	 * @param integer|string $catalogo
+	 * @return void
+	 */
+	public static function Carregar_Pre_Requisitos(array $Disciplinas, $catalogo) {
+		$Faltam = array();
+		foreach($Disciplinas as $Disciplina)
+			if(($Disciplina->getID() != null) && (!in_array($Disciplina->getNivel(false), self::$NIVEIS_POS)) && (!isset($Disciplina->_pre_organizados[$catalogo])))
+				$Faltam[$Disciplina->getID()] = $Disciplina;
+		if((count($Faltam) == 0) || ($catalogo == null))
+			return;
+		$Conjuntos = self::_EM()->createQuery('SELECT C, L FROM GDE\\PreConjunto C LEFT JOIN C.lista L WHERE C.disciplina IN (?1) AND C.catalogo = ?2 ORDER BY C.id_conjunto ASC')
+			->setParameter(1, array_keys($Faltam))
+			->setParameter(2, $catalogo)
+			->getResult();
+		foreach($Faltam as $Disciplina)
+			$Disciplina->_pre_organizados[$catalogo] = array();
+		$Pres = array();
+		$organizados = self::Organiza_Pre_Conjuntos($Conjuntos);
+		foreach($Conjuntos as $Conjunto) {
+			$lista = $organizados[$catalogo][$Conjunto->getID()];
+			$Faltam[$Conjunto->getDisciplina()->getID()]->_pre_organizados[$catalogo][$Conjunto->getID()] = $lista;
+			foreach($lista as $pre)
+				$Pres[] = $pre[0];
+		}
+		self::Carregar_Equivalencias($Pres);
+	}
+
+	/**
+	 * Carregar_Equivalencias
+	 *
+	 * Traz de uma vez as equivalencias de varias disciplinas
+	 *
+	 * @param Disciplina[] $Disciplinas
+	 * @return void
+	 */
+	public static function Carregar_Equivalencias(array $Disciplinas) {
+		$ids = array();
+		foreach($Disciplinas as $Disciplina) {
+			if($Disciplina->getID() == null)
+				continue;
+			$Equivalencias = $Disciplina->getEquivalencias();
+			if(($Equivalencias instanceof PersistentCollection) && ($Equivalencias->isInitialized() === false) && ($Equivalencias->isDirty() === false))
+				$ids[$Disciplina->getID()] = $Disciplina->getID();
+		}
+		if(count($ids) == 0)
+			return;
+		self::_EM()->createQuery('SELECT D, E, EE, ED FROM GDE\\Disciplina D LEFT JOIN D.equivalencias E LEFT JOIN E.equivalentes EE LEFT JOIN EE.disciplina ED WHERE D.id_disciplina IN (?1)')
+			->setParameter(1, array_values($ids))
+			->getResult();
+	}
+
+	/**
+	 * Lista_Niveis
+	 *
+	 * Converte o nivel pedido na lista de niveis de disciplina que ele abrange
+	 * (a pos-graduacao inclui o mestrado profissional)
+	 *
+	 * @param string|string[]|null $niveis
+	 * @return string[]
+	 */
+	public static function Lista_Niveis($niveis) {
+		if($niveis === self::NIVEL_GRAD)
+			return self::$NIVEIS_GRAD;
+		if($niveis === self::NIVEL_POS)
+			return self::$NIVEIS_POS;
+		return (is_array($niveis)) ? $niveis : array($niveis);
 	}
 
 	/**
@@ -486,11 +613,60 @@ class Disciplina extends Base {
 	 * @param bool $vazio
 	 * @return string
 	 */
-	public function getCreditos($html = false, $vazio = false) {
+	public function getCreditos($html = false, $vazio = false, $catalogo = null) {
 		$creditos = parent::getCreditos($html);
+		if($catalogo !== null && $catalogo !== '')
+			$creditos = self::Creditos_Do_Catalogo(parent::getCreditos_Catalogos(false), $catalogo, $creditos);
 		if(($creditos == null) && ($html || $vazio))
 			return self::CREDITOS_VAZIO;
 		return $creditos;
+	}
+
+	/**
+	 * Creditos_Do_Catalogo
+	 *
+	 * Vale o maior catalogo menor ou igual ao pedido. Se o pedido e anterior
+	 * a todos (a disciplina foi criada depois do catalogo do aluno), vale o
+	 * primeiro.
+	 *
+	 * @param array|null $pontos [catalogo => creditos] dos catalogos em que os creditos mudam
+	 * @param int $catalogo
+	 * @param mixed $padrao Devolvido quando nao ha pontos
+	 * @return mixed
+	 */
+	public static function Creditos_Do_Catalogo($pontos, $catalogo, $padrao) {
+		if(!is_array($pontos) || count($pontos) == 0)
+			return $padrao;
+		ksort($pontos, SORT_NUMERIC);
+		$catalogo = intval($catalogo);
+		$valor = reset($pontos);
+		foreach($pontos as $c => $creditos) {
+			if(intval($c) > $catalogo)
+				break;
+			$valor = $creditos;
+		}
+		return intval($valor);
+	}
+
+	/**
+	 * Pontos_De_Mudanca
+	 *
+	 * @param array $por_catalogo [catalogo => creditos], de todos os catalogos da disciplina
+	 * @return array|null Os catalogos em que os creditos mudam, ou null se nunca mudam
+	 */
+	public static function Pontos_De_Mudanca(array $por_catalogo) {
+		ksort($por_catalogo, SORT_NUMERIC);
+		$pontos = array();
+		$anterior = null;
+		foreach($por_catalogo as $catalogo => $creditos) {
+			if($creditos === null)
+				continue;
+			$creditos = intval($creditos);
+			if($anterior === null || $creditos !== $anterior)
+				$pontos[intval($catalogo)] = $creditos;
+			$anterior = $creditos;
+		}
+		return (count($pontos) > 1) ? $pontos : null;
 	}
 
 	/**
@@ -542,6 +718,8 @@ class Disciplina extends Base {
 		if($formatado === false) { // Se nao eh formatado, retorna soh os do Catalogo do Usuario
 			if($catalogo == null)
 				$catalogo = ($de_pos) ? self::NIVEL_POS : $Usuario->getCatalogo(false);
+			if(isset($this->_pre_organizados[$catalogo]))
+				return $this->_pre_organizados[$catalogo];
 			// Carrega apenas os Conjuntos do Catalogo em questao
 			$criteria = Criteria::create()->where(Criteria::expr()->eq("catalogo", $catalogo));
 			$organizados = self::Organiza_Pre_Conjuntos($this->getPre_Conjuntos()->matching($criteria));
@@ -550,11 +728,31 @@ class Disciplina extends Base {
 
 		if($catalogo == null) {
 			$conjuntos = $this->getPre_Conjuntos();
+			if(($conjuntos instanceof PersistentCollection) && ($conjuntos->isInitialized() === false) && ($conjuntos->isDirty() === false)) {
+				// Os conjuntos de todos os catalogos com as listas, em vez de uma consulta para cada
+				self::_EM()->createQuery('SELECT D, C, L FROM GDE\\Disciplina D LEFT JOIN D.pre_conjuntos C LEFT JOIN C.lista L WHERE D.id_disciplina = ?1')
+					->setParameter(1, $this->getID())
+					->getResult();
+			}
 		} else {
 			$criteria = Criteria::create()->where(Criteria::expr()->eq("catalogo", $catalogo));
 			$conjuntos = $this->getPre_Conjuntos()->matching($criteria);
 		}
 		$organizados = self::Organiza_Pre_Conjuntos($conjuntos);
+
+		// A mesma disciplina se repete de um catalogo para o outro: basta olhar uma vez
+		$Pres = $eliminou = array();
+		foreach($organizados as $listas)
+			foreach($listas as $lista)
+				foreach($lista as $pre)
+					$Pres[$pre[2]] = $pre[0];
+		self::Carregar_Equivalencias($Pres);
+		$Cursada = function($pre) use ($Usuario, &$eliminou) {
+			$chave = $pre[2].'|'.(($pre[1]) ? 1 : 0);
+			if(!isset($eliminou[$chave]))
+				$eliminou[$chave] = $Usuario->Eliminou($pre[0], $pre[1]);
+			return $eliminou[$chave];
+		};
 		$pres = array();
 		if($de_pos) {
 			if(!isset($organizados['P']))
@@ -565,7 +763,7 @@ class Disciplina extends Base {
 					if(($pre[0] === null) || ($pre[0]->getID() == null)) {
 						$url_sigla = htmlspecialchars($pre[2])." (?)";
 					} else {
-						$cursada = $Usuario->Eliminou($pre[0], $pre[1]);
+						$cursada = $Cursada($pre);
 						$url_sigla = "<a href=\"" . CONFIG_URL . "disciplina/" . $pre[0]->getId() . "/\" class=\"" . (($cursada !== false) ? "disciplina_eliminada" : null) . "\" title=\"" . $pre[0]->getNome(true) . "\">" . $pre[0]->getSigla(true) . "</a>" . " (" . (($pre[0]->getCreditos() > 0) ? $pre[0]->getCreditos() : '?') . ")";
 					}
 					if($pre[1] === true)
@@ -587,7 +785,7 @@ class Disciplina extends Base {
 						if(($pre[0] === null) || ($pre[0]->getID() == null)) {
 							$url_sigla = htmlspecialchars($pre[2])." (?)";
 						} else {
-							$cursada = $Usuario->Eliminou($pre[0], $pre[1]);
+							$cursada = $Cursada($pre);
 							$url_sigla = "<a href=\"" . CONFIG_URL . "disciplina/" . $pre[0]->getId() . "/\" class=\"" . (($cursada !== false) ? "disciplina_eliminada" : null) . "\" title=\"" . $pre[0]->getNome(true) . "\">" . $pre[0]->getSigla(true) . "</a>" . " (" . (($pre[0]->getCreditos(false) > 0) ? $pre[0]->getCreditos(true) : '?') . ")";
 						}
 						if($pre[1] === true)
@@ -684,6 +882,28 @@ class Disciplina extends Base {
 				$Conjunto->Delete(false);
 		}
 		return $this->Save($flush);
+	}
+
+	/**
+	 * Limpar_Equivalencias
+	 *
+	 * Apaga os conjuntos de equivalencia desta disciplina, direto no banco. Usado
+	 * antes de recria-los: as equivalencias das outras disciplinas (inclusive as
+	 * extintas, que nao estao no catalogo novo) nao podem ser tocadas.
+	 *
+	 * @return int Quantos conjuntos foram apagados
+	 */
+	public function Limpar_Equivalencias() {
+		if($this->getId() == null)
+			return 0;
+		self::_EM()
+			->createQuery('DELETE FROM GDE\EquivalenciaEquivalente EE WHERE EE.equivalencia IN (SELECT E.id_equivalencia FROM GDE\Equivalencia E WHERE E.disciplina = ?1)')
+			->setParameter(1, $this->getId())
+			->execute();
+		return self::_EM()
+			->createQuery('DELETE FROM GDE\Equivalencia E WHERE E.disciplina = ?1')
+			->setParameter(1, $this->getId())
+			->execute();
 	}
 
 }

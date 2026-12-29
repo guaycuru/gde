@@ -44,6 +44,9 @@ class DAC extends Base {
 	// Validade do token da DAC
 	const VALIDADE_TOKEN = 1800;
 
+	// Por quantos dias um token usado continua guardado. A folga e de proposito, nao reduzir
+	const RETENCAO_USADOS = 460;
+
 	/**
 	 * Validar_Token_DAC
 	 *
@@ -53,9 +56,10 @@ class DAC extends Base {
 	 * @return array
 	 */
 	public static function Validar_Token($token) {
-		if(self::Existe_Token($token) === true)
+		$dados = DAC_Token::Validar($token);
+		if(($dados[0] === true) && (self::Existe_Token($token) === true))
 			return array(false, 0, 0);
-		return DAC_Token::Validar($token);
+		return $dados;
 	}
 
 	/**
@@ -65,7 +69,7 @@ class DAC extends Base {
 	 */
 	public static function Novo_Token($token, $flush = true) {
 		$Novo = new self;
-		$Novo->setToken($token);
+		$Novo->setToken(DAC_Token::Hash($token));
 		$Novo->setCriacao();
 		try {
 			return $Novo->Save($flush);
@@ -83,7 +87,10 @@ class DAC extends Base {
 	 * @return bool
 	 */
 	public static function Existe_Token($token) {
-		return is_object(self::FindOneBy(array('token' => $token)));
+		// Pelo comeco porque os registros antigos tem o token inteiro
+		return (self::_EM()->createQuery('SELECT COUNT(D.id) FROM '.static::class.' D WHERE D.token LIKE ?1')
+			->setParameter(1, addcslashes(DAC_Token::Hash($token), '%_\\').'%')
+			->getSingleScalarResult() > 0);
 	}
 
 	/**
@@ -91,7 +98,7 @@ class DAC extends Base {
 	 */
 	public static function Remover_Tokens_Antigos() {
 		$Data = new \DateTime();
-		$Data->modify('-'.(self::VALIDADE_TOKEN*2).' seconds');
+		$Data->modify('-'.self::RETENCAO_USADOS.' days');
 		$dql = "DELETE ".static::class." AS D WHERE D.criacao < ?1";
 		self::_EM()->createQuery($dql)->setParameters(array(1 => $Data))->execute();
 	}

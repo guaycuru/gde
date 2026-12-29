@@ -2,6 +2,8 @@
 
 namespace GDE\Tests\Integration;
 
+use GDE\AvaliacaoPergunta;
+use GDE\Base;
 use GDE\Disciplina;
 use GDE\Planejado;
 use GDE\Usuario;
@@ -93,7 +95,12 @@ class PlanejadorAmostraTest extends AmostraTestCase {
 		$this->assertSame(
 			array(
 				8756 => 'Extra-Curricular',
+				1587 => 'Obrigat&oacute;ria',
+				4158 => 'Extra-Curricular',
+				4205 => 'Obrigat&oacute;ria',
+				4212 => 'Obrigat&oacute;ria',
 				4233 => 'Eletiva',
+				4239 => 'Extra-Curricular',
 				2748 => 'Obrigat&oacute;ria',
 				4188 => 'Obrigat&oacute;ria',
 				896 => 'Obrigat&oacute;ria',
@@ -214,10 +221,10 @@ class PlanejadorAmostraTest extends AmostraTestCase {
 				if($O['adicionado'] === true)
 					$adicionados[] = $Bloco['Disciplina']['sigla'].' '.$t;
 
-		// Dos 12 planejados so aparecem 7: as disciplinas ja cursadas nao
-		// listam turma nenhuma (ver o 'ja_cursou' em obs)
+		// Aparecem os 12 planejados: as disciplinas que o aluno nao pode mais cursar
+		// mostram so a turma que ele ja tinha planejado, para poder remove-la
 		$this->assertSame(
-			array('AM042 B', 'MC919 A', 'F 315 B', 'MC548 A', 'CE838 A', 'CE839 B', 'CE738 B'),
+			array('AM042 B', 'EE531 G', 'MC039 A', 'MC722 A', 'MC822 A', 'MC919 A', 'MC930 A', 'F 315 B', 'MC548 A', 'CE838 A', 'CE839 B', 'CE738 B'),
 			$adicionados
 		);
 	}
@@ -302,11 +309,69 @@ class PlanejadorAmostraTest extends AmostraTestCase {
 		$this->assertSame(array('A', 'B', 'C', 'D'), array_keys($Bloco['Oferecimentos']));
 
 		// Mesmas divergencias ja pinadas em PlanejadoMontarDadosTest, agora com
-		// dados reais: vagas viram string, nunca marca adicionado e nao checa
-		// reserva de vagas
+		// dados reais: vagas viram string e nunca marca adicionado
 		$A = $Bloco['Oferecimentos']['A'];
 		$this->assertSame('25', $A['vagas']);
 		$this->assertFalse($A['adicionado']);
-		$this->assertArrayNotHasKey('viola_reserva', $A);
+		$this->assertFalse($A['viola_reserva']);
+	}
+
+	/** Sumir com a turma impedia o aluno de tira-la do planejamento */
+	public function testDisciplinaQueNaoPodeMaisCursarMostraSoATurmaPlanejada() {
+		$Ret = $this->Planejado->Montar_Dados($this->Usuario);
+		$bloqueadas = 0;
+		foreach($Ret['Oferecimentos'] as $Bloco) {
+			if($Bloco['Disciplina']['pode'])
+				continue;
+			$this->assertSame(count($Bloco['Oferecimentos']) > 0, $Bloco['Disciplina']['tem']);
+			foreach($Bloco['Oferecimentos'] as $O) {
+				$this->assertTrue($O['adicionado']);
+				$bloqueadas++;
+			}
+		}
+		$this->assertSame(5, $bloqueadas);
+	}
+
+	/** Simular a grade nunca pode mexer nas matriculas de verdade */
+	public function testSubstituirOferecimentosNaoGravaNada() {
+		$matriculas = function() {
+			return Base::_EM()->getConnection()->fetchFirstColumn('SELECT id_oferecimento FROM gde_r_alunos_oferecimentos WHERE ra = ? ORDER BY 1', array(self::RA));
+		};
+		$antes = $matriculas();
+		$do_periodo = $this->Usuario->getAluno()->getOferecimentos('20111');
+		$this->assertGreaterThan(0, count($do_periodo));
+		$total = count($this->Usuario->getAluno()->getOferecimentos());
+		$Planejadas = $this->Planejado->getOferecimentos()->toArray();
+
+		$this->Usuario->Substituir_Oferecimentos($Planejadas, '20111');
+		$this->assertCount($total - count($do_periodo) + count($Planejadas), $this->Usuario->getAluno()->getOferecimentos());
+		$this->Usuario->Save(true);
+		$this->assertSame($antes, $matriculas());
+	}
+
+	public function testMediasEmLoteSaoAsMesmasDeUmaPorUma() {
+		$Oferecimentos = $this->Usuario->getAluno()->getOferecimentos();
+		$professores = $disciplinas = $pares = array();
+		foreach($Oferecimentos as $O)
+			foreach($O->getProfessores(false) as $P) {
+				$professores[$P->getID()] = $P->getID();
+				$disciplinas[$O->getDisciplina()->getID()] = $O->getDisciplina()->getID();
+				$pares[] = array($P->getID(), $O->getDisciplina()->getID());
+			}
+		$this->assertGreaterThan(20, count($pares));
+		$medias = function() use ($pares, $professores) {
+			$medias = array();
+			foreach(AvaliacaoPergunta::Listar('t') as $Pergunta)
+				foreach($pares as list($p, $d))
+					$medias['t'.$Pergunta->getID().'-'.$p.'-'.$d] = $Pergunta->getMedia($p, $d);
+			foreach(AvaliacaoPergunta::Listar('p') as $Pergunta)
+				foreach($professores as $p)
+					$medias['p'.$Pergunta->getID().'-'.$p] = $Pergunta->getMedia($p);
+			return $medias;
+		};
+		$uma_por_uma = $medias();
+		Base::_EM()->clear();
+		AvaliacaoPergunta::Carregar_Medias(AvaliacaoPergunta::Listar(), $professores, $disciplinas);
+		$this->assertEquals($uma_por_uma, $medias());
 	}
 }

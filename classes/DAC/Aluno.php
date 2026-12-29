@@ -125,6 +125,12 @@ class Aluno extends Base {
 			$Curso = ($load) ? \GDE\Curso::Por_Numero($this->codigo_curso, $this->nivel_curso) : null;
 			if($Curso !== null) {
 				if(in_array($this->nivel_curso, \GDE\Aluno::Listar_Niveis_Grad(true))) { // Grad
+					// Nivel
+					if($Aluno->getNivel(false) != $this->nivel_curso) {
+						$Aluno->setNivel($this->nivel_curso);
+						$dirty = true;
+					}
+
 					// Curso
 					if($Aluno->getCurso(false) === null || $Aluno->getCurso()->getNumero(false) != $this->codigo_curso) {
 						$Aluno->setCurso($Curso);
@@ -155,6 +161,12 @@ class Aluno extends Base {
 						$dirty = true;
 					}
 				} elseif(in_array($this->nivel_curso, \GDE\Aluno::Listar_Niveis_Pos(true))) { // Pos
+					// Nivel
+					if($Aluno->getNivel_Pos(false) != $this->nivel_curso) {
+						$Aluno->setNivel_Pos($this->nivel_curso);
+						$dirty = true;
+					}
+
 					// Curso
 					if($Aluno->getCurso_Pos(false) === null || $Aluno->getCurso_Pos()->getNumero(false) != $this->codigo_curso) {
 						$Aluno->setCurso_Pos($Curso);

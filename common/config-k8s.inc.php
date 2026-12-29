@@ -28,6 +28,10 @@ define('CONFIG_DAC_USE_RESULT_CACHE', true);
 // segredo (quem o tiver manda "estou vivo" no lugar do cron), entao vem do
 // ambiente. Vazia = monitoramento desligado.
 define('CONFIG_DAC_MONITOR_URL', getenv('HC_PING_URL') ?: '');
+// Idem para cron/dac_calendario.php, num check separado
+define('CONFIG_DAC_CALENDARIO_MONITOR_URL', getenv('HC_PING_URL_CALENDARIO') ?: '');
+// Idem para cron/dac_catalogo.php (CronJob semanal gde-catalogo)
+define('CONFIG_DAC_CATALOGO_MONITOR_URL', getenv('HC_PING_URL_CATALOGO') ?: '');
 
 // Redis
 define('CONFIG_REDIS_ENABLED', true);

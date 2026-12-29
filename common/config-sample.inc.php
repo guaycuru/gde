@@ -14,6 +14,16 @@ define('CONFIG_DB_NAME', 'gde');
 define('CONFIG_FTS_ENABLED', false);
 define('CONFIG_DB_LOGGER', false);
 
+// Banco institucional da DAC (somente leitura), usado pelos crons dac_*.php e
+// por GDE\IntegralizacaoDAC. Sem acesso a ele, deixe assim: a conexao so e
+// aberta quando algo consulta a DAC.
+define('CONFIG_DAC_DB_DRIVER', 'pdo_mysql');
+define('CONFIG_DAC_DB_HOST', '127.0.0.1');
+define('CONFIG_DAC_DB_PORT', '');
+define('CONFIG_DAC_DB_USER', '');
+define('CONFIG_DAC_DB_PASS', '');
+define('CONFIG_DAC_DB_NAME', '');
+
 // Redis (cache) com a extensao php_redis
 define('CONFIG_REDIS_ENABLED', false);
 define('CONFIG_REDIS_HOST', '127.0.0.1');
@@ -45,6 +55,12 @@ define('CONFIG_DAC_TOKEN_SALT', '');
 // A URL precisa terminar com barra: o codigo concatena 'start' e '0' nela.
 define('CONFIG_DAC_SKIP_MONITOR', true);
 define('CONFIG_DAC_MONITOR_URL', '');
+// Check separado para cron/dac_calendario.php (importacao do calendario da
+// DAC). Mesmas regras: vazia desliga, precisa terminar com barra.
+define('CONFIG_DAC_CALENDARIO_MONITOR_URL', '');
+// Check separado para cron/dac_catalogo.php (importacao semanal dos
+// catalogos). Mesmas regras: vazia desliga, precisa terminar com barra.
+define('CONFIG_DAC_CATALOGO_MONITOR_URL', '');
 
 // Endereco usado como From/Reply-To nos emails enviados pelo sistema (ver GDE\Util::Enviar_Email)
 define('CONFIG_MAIL_FROM', 'gde@guaycuru.net');

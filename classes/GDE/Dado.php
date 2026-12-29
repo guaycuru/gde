@@ -264,6 +264,35 @@ class Dado extends Base {
 		);
 	}
 
+	/**
+	 * Atualizar_Planejador
+	 *
+	 * Ajusta planejador_periodo_atual/proximo pela regra de
+	 * Periodo::Periodos_Do_Planejador. Nunca volta para tras: se alguem
+	 * adiantou os valores a mao, eles ficam.
+	 *
+	 * @param bool $flush
+	 * @return array|null [atual, proximo] gravados, ou null se nada mudou
+	 */
+	public static function Atualizar_Planejador($flush = true) {
+		$ids = self::_EM()->getConnection()->fetchFirstColumn('SELECT DISTINCT id_periodo FROM gde_oferecimentos');
+		$periodos = Periodo::Periodos_Do_Planejador($ids);
+		if($periodos === null)
+			return null;
+		list($atual, $proximo) = $periodos;
+
+		$Dados = self::Load(self::ID);
+		if($Dados->getId() === null)
+			return null;
+		$proximo_antes = intval($Dados->getPlanejador_Periodo_Proximo(false));
+		if(intval($proximo) <= $proximo_antes)
+			return null;
+		$Dados->setPlanejador_Periodo_Atual($atual);
+		$Dados->setPlanejador_Periodo_Proximo($proximo);
+		$Dados->Save($flush);
+		return $periodos;
+	}
+
 	public static function Atualizar($periodo, $flush = true) {
 		$seis_meses = date('Y-m-d', mktime(0, 0, 0, date('m')-6));
 		$connection = self::_EM()->getConnection();

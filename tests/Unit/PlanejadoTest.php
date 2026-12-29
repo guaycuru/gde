@@ -87,6 +87,16 @@ class PlanejadoTest extends TestCase {
 		);
 	}
 
+	// O planejador insere estes links com .html()
+	public function testLinksAmigosEscapaNomeELogin() {
+		$links = Planejado::Links_Amigos(array($this->amigo(
+			$this->usuario(1, '"><b>x', 'Ana', '"><img src=x onerror=alert(1)>')
+		)));
+		$this->assertStringNotContainsString('<img', $links[0]);
+		$this->assertStringNotContainsString('<b>', $links[0]);
+		$this->assertStringContainsString('usuario=%22%3E%3Cb%3Ex"', $links[0]);
+	}
+
 	public function testLinksAmigosUsaOApelidoQuandoExiste() {
 		$links = Planejado::Links_Amigos(array($this->amigo($this->usuario(1, 'ana', 'Ana', 'Souza'), 'Aninha')));
 		$this->assertStringContainsString('>Aninha</a>', $links[0]);

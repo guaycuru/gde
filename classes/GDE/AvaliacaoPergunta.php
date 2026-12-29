@@ -73,6 +73,38 @@ class AvaliacaoPergunta extends Base {
 	}
 
 	/**
+	 * Carregar_Medias
+	 *
+	 * Traz de uma vez as medias de varios professores, no geral e em cada uma das
+	 * disciplinas. Depois disto getMedia() nao precisa ir ao banco para eles.
+	 *
+	 * @param AvaliacaoPergunta[] $Perguntas
+	 * @param integer[] $ids_professores
+	 * @param integer[] $ids_disciplinas
+	 * @return void
+	 */
+	public static function Carregar_Medias(array $Perguntas, array $ids_professores, array $ids_disciplinas) {
+		if((count($ids_professores) == 0) || (count($ids_disciplinas) == 0))
+			return;
+		$notas = array();
+		foreach(self::_EM()->createQuery("SELECT IDENTITY(A.pergunta) AS pergunta, IDENTITY(A.professor) AS professor, IDENTITY(A.disciplina) AS disciplina, A.nota AS nota, A.votos AS votos FROM GDE\\AvaliacaoRanking A WHERE A.professor IN (?1) AND (A.disciplina IS NULL OR A.disciplina IN (?2))")
+			->setParameter(1, array_values($ids_professores))
+			->setParameter(2, array_values($ids_disciplinas))
+			->getScalarResult() as $linha)
+			$notas[$linha['pergunta']][$linha['professor']][intval($linha['disciplina'])] = array('r' => 0, 'v' => intval($linha['votos']), 'c' => 0, 'm' => 0, 'w' => $linha['nota']);
+		$vazia = array('r' => 0, 'v' => 0, 'c' => 0, 'm' => 0, 'w' => 0);
+		foreach($Perguntas as $Pergunta) {
+			foreach($ids_professores as $id_professor) {
+				$deste = (isset($notas[$Pergunta->getID()][$id_professor])) ? $notas[$Pergunta->getID()][$id_professor] : array();
+				if($Pergunta->getTipo(false) == self::TIPO_PROFESSOR)
+					$Pergunta->MediaP[$id_professor] = (isset($deste[0])) ? $deste[0] : $vazia;
+				foreach($ids_disciplinas as $id_disciplina)
+					$Pergunta->MediaO[$id_professor][$id_disciplina] = (isset($deste[$id_disciplina])) ? $deste[$id_disciplina] : $vazia;
+			}
+		}
+	}
+
+	/**
 	 * @param integer|null $id_professor
 	 * @param integer|null $id_disciplina
 	 * @param bool $cache
@@ -101,15 +133,25 @@ class AvaliacaoPergunta extends Base {
 		} else
 			return array('r' => 0, 'v' => 0, 'c' => 0, 'm' => 0, 'w' => 0);
 		if($cache) {
+			if($Media !== null)
+				return $Media;
 			// w = nota
 			// v = votos
-			$dql = "SELECT A FROM GDE\\AvaliacaoRanking AS A WHERE A.pergunta = :pergunta AND ".$cond_rv;
-			$qwv = self::_EM()->createQuery($dql)->setParameters($param)->setMaxResults(1)->getOneOrNullResult();
-			if($qwv === null) {
-				$w = $v = $m = 0;
+			if($id_professor != null) {
+				$dql = "SELECT A FROM GDE\\AvaliacaoRanking AS A WHERE A.pergunta = :pergunta AND ".$cond_rv;
+				$qwv = self::_EM()->createQuery($dql)->setParameters($param)->setMaxResults(1)->getOneOrNullResult();
+				if($qwv === null) {
+					$w = $v = 0;
+				} else {
+					$w = $qwv->getNota(false);
+					$v = $qwv->getVotos(false);
+				}
 			} else {
-				$w = $qwv->getNota(false);
-				$v = $qwv->getVotos(false);
+				// O ranking tem uma linha por professor: a nota da disciplina e a de todos eles
+				$dql = "SELECT SUM(A.nota * A.votos) AS soma, SUM(A.votos) AS votos FROM GDE\\AvaliacaoRanking AS A WHERE A.pergunta = :pergunta AND ".$cond_rv;
+				$soma = self::_EM()->createQuery($dql)->setParameters($param)->getSingleResult();
+				$v = intval($soma['votos']);
+				$w = ($v > 0) ? $soma['soma'] / $v : 0;
 			}
 			$m = 0; // Desnecessario quando vem do cache
 			$c = 0; // Desnecessario quando vem do cache
@@ -132,16 +174,36 @@ class AvaliacaoPergunta extends Base {
 	}
 
 	/**
+	 * Aceita
+	 *
+	 * Se o voto traz exatamente o que esta pergunta avalia. Um voto sobre o professor
+	 * com a disciplina junto (ou o contrario) contaria de novo na mesma media.
+	 *
+	 * @param Professor|null $Professor
+	 * @param Disciplina|null $Disciplina
+	 * @return bool
+	 */
+	public function Aceita(?Professor $Professor, ?Disciplina $Disciplina) {
+		if((($Professor !== null) && ($Professor->getID() == null)) || (($Disciplina !== null) && ($Disciplina->getID() == null)))
+			return false;
+		return (($Professor !== null) === ($this->getTipo(false) != self::TIPO_DISCIPLINA)) &&
+			(($Disciplina !== null) === ($this->getTipo(false) != self::TIPO_PROFESSOR));
+	}
+
+	/**
 	 * @param Usuario $Usuario
 	 * @param Professor|null $Professor
 	 * @param Disciplina|null $Disciplina
+	 * @param bool $cursou Se quem chama ja sabe que o aluno cursou
 	 * @return bool|int
 	 */
-	public function Pode_Votar(Usuario $Usuario, ?Professor $Professor = null, ?Disciplina $Disciplina = null) {
+	public function Pode_Votar(Usuario $Usuario, ?Professor $Professor = null, ?Disciplina $Disciplina = null, $cursou = false) {
 		if($Usuario->getAluno(false) === null)
 			return self::ERRO_NAO_ALUNO;
 		if($this->Ja_Votou($Usuario, $Professor, $Disciplina))
 			return self::ERRO_JA_VOTOU;
+		if($cursou === true)
+			return true;
 		if($Professor != null && $Disciplina != null) {
 			if($Usuario->getAluno(true)->Cursou_Com($Professor, $Disciplina) === true)
 				return true;

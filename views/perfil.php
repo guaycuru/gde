@@ -82,10 +82,10 @@ if($_tipo == 'A') {
 		$ofs .= "<option value=\"".$id_disciplina."\">".$sigla." - ".$nomes[$sigla]."</option>";
 
 	$Professor_Instituto = $Professor->getInstituto(false);
-	$professor_sala = $Professor->getSala();
-	$professor_email = $Professor->getEmail();
-	$professor_pagina = $Professor->getPagina();
-	$professor_lattes = $Professor->getLattes();
+	$professor_sala = $Professor->getSala(true);
+	$professor_email = $Professor->getEmail(true);
+	$professor_pagina = $Professor->getPagina(true);
+	$professor_lattes = $Professor->getLattes(true);
 
 	if($Professor->getInstituto(false) === null) {
 		if(ColaboracaoProfessor::Existe_Colaboracao($_matricula, 'instituto') == false) {  // Ninguem colaborou
@@ -414,7 +414,7 @@ if($Usr !== null) {
 	$_status = $Usr->getStatus(true);
 
 	if($_Usuario->Pode_Ver($Usr, 'arvore') === true)
-		$link_arvore = '<a href="'.CONFIG_URL.'arvore/?us='.$Usr->getLogin().'">Ver</a>';
+		$link_arvore = '<a href="'.CONFIG_URL.'arvore/?us='.rawurlencode((string)$Usr->getLogin(false)).'">Ver</a>';
 	else
 		$link_arvore = '&Aacute;rvore n&atilde;o compartilhada...';
 	if($Usr->getLogin() == $_Usuario->getLogin())
@@ -573,10 +573,10 @@ if($Usr !== null) {
 									<td width="30%"><strong>Site:</strong></td>
 									<td><?=$emprego->getSite(); ?></td>
 								</tr>
-							<?php }	if($Usr->getProcurando_Emprego() != null) { ?>
+							<?php }	if($Usr->getProcurando_Emprego(false) !== null) { ?>
 								<tr>
 									<td><strong>Est&aacute; procurando emprego?</strong></td>
-									<td><?= $Usr->getProcurando_Emprego(true); ?></td>
+									<td><?= ($Usr->getProcurando_Emprego(false)) ? 'Sim' : 'N&atilde;o'; ?></td>
 								</tr>
 							<?php } ?>
 							<tr>
@@ -602,7 +602,7 @@ if($Usr !== null) {
 						<table cellspacing="0" class="tabela_bonyta_branca">
 							<tr>
 								<td width="30%"><strong>Nome:</strong></td>
-								<td><?= $Aluno->getNome(); ?></td>
+								<td><?= $Aluno->getNome(true); ?></td>
 							</tr>
 							<tr>
 								<td width="30%"><strong>RA:</strong></td>
@@ -649,7 +649,7 @@ if($Usr !== null) {
 						<table cellspacing="0" class="tabela_bonyta_branca">
 							<tr>
 								<td width="30%"><strong>Nome:</strong></td>
-								<td><?= $Professor->getNome(); ?></td>
+								<td><?= $Professor->getNome(true); ?></td>
 							</tr>
 							<tr>
 								<td width="30%"><strong>Instituto:</strong></td>
@@ -721,7 +721,7 @@ if($Usr !== null) {
 								elseif($pode == AvaliacaoPergunta::ERRO_JA_VOTOU)
 									echo "Voc&ecirc; j&aacute; votou nesta pergunta! Seu voto: ".$Pergunta->Meu_Voto($_Usuario, $Professor)."<br />";
 								elseif($pode == AvaliacaoPergunta::ERRO_NAO_CURSOU)
-									echo "Voc&ecirc; n&atilde;o pode votar pois ainda n&atilde;o cursou nenhuma Disciplina com ".$Professor->getNome().".";
+									echo "Voc&ecirc; n&atilde;o pode votar pois ainda n&atilde;o cursou nenhuma Disciplina com ".$Professor->getNome(true).".";
 								elseif($pode == AvaliacaoPergunta::ERRO_NAO_ALUNO)
 									echo "Voc&ecirc; n&atilde;o pode votar pois apenas Alunos podem avaliar Professores.";
 								echo "<br /><br />";
@@ -750,13 +750,13 @@ if($Usr !== null) {
 					foreach($Amigos as $Amigo) { ?>
 						<div class="amigo" id="amigo_<?= $Amigo->getAmigo()->getID() ?>">
 							<div class="amigo_foto">
-								<a href="<?= CONFIG_URL; ?>perfil/?usuario=<?= $Amigo->getAmigo()->getLogin() ?>" class="link_sem_decoracao" title="<?= $Amigo->getAmigo()->getNome_Completo(true) ?>">
+								<a href="<?= CONFIG_URL; ?>perfil/?usuario=<?= rawurlencode((string)$Amigo->getAmigo()->getLogin(false)); ?>" class="link_sem_decoracao" title="<?= $Amigo->getAmigo()->getNome_Completo(true) ?>">
 									<img src="<?= $Amigo->getAmigo()->getFoto(true, true, true) ?>" border="0" alt="<?= $Amigo->getAmigo()->getNome(true) ?>" />
 								</a>
 							</div>
 							<div class="amigo_nome">
 								<img src="<?= CONFIG_URL; ?>web/images/status_vs.png" class="status_icone status_icone_<?= $Amigo->getAmigo()->getID(); ?>" alt="?" />
-								<a href="<?= CONFIG_URL; ?>perfil/?usuario=<?= $Amigo->getAmigo()->getLogin() ?>" class="amigo" title="<?= $Amigo->getAmigo()->getNome_Completo(true) ?>"><?= ($_sou_eu) ? substr((string)$Amigo->getApelido(true), 0, 10) : $Amigo->getAmigo()->getNome() ?></a>
+								<a href="<?= CONFIG_URL; ?>perfil/?usuario=<?= rawurlencode((string)$Amigo->getAmigo()->getLogin(false)); ?>" class="amigo" title="<?= $Amigo->getAmigo()->getNome_Completo(true) ?>"><?= ($_sou_eu) ? substr((string)$Amigo->getApelido(true), 0, 10) : $Amigo->getAmigo()->getNome(true) ?></a>
 							</div>
 						</div>
 					<?php } } ?>

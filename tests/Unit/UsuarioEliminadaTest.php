@@ -151,6 +151,46 @@ class UsuarioEliminadaTest extends TestCase {
 		$this->assertCount(0, $Faltantes);
 	}
 
+	// O excedente de um bloco fechado precisa voltar para o total de creditos
+	// (diff_creditos), como ja acontecia no semi-livre: sem isso o CP chegava a
+	// 100% com creditos ainda faltando
+	public function testEletivaFechadaComDisciplinaMaiorQueOBloco() {
+		$ZZ001 = $this->disciplina(50, 'ZZ001', 4);
+		$Faltantes = array($this->eletiva(4, 2, array('ZZ001' => $ZZ001)));
+		$lcreditos = $lconjuntos = array();
+
+		$ret = $this->eliminada($ZZ001)->Elimina_Eletiva($Faltantes, array(), $lcreditos, $lconjuntos);
+
+		$this->assertSame(4, $ret['creditos']);
+		$this->assertSame(2, $ret['diff_creditos']);
+		$this->assertCount(0, $Faltantes);
+	}
+
+	public function testEletivaFechadaPorEquivalenciaComMaisCreditosSemFecharOBloco() {
+		$ZA001 = $this->disciplina(60, 'ZA001', 4);
+		$ZA002 = $this->disciplina(61, 'ZA002', 4);
+		$ZZ001 = $this->comEquivalencia($this->disciplina(50, 'ZZ001', 4), 1, array($ZA001, $ZA002));
+		$Faltantes = array($this->eletiva(5, 8, array('ZZ001' => $ZZ001, 'ZZ002' => $this->disciplina(51, 'ZZ002', 4))));
+		$lcreditos = $lconjuntos = array();
+
+		$Possiveis = array('ZA001' => $this->eliminada($ZA001), 'ZA002' => $this->eliminada($ZA002));
+		$ret = $Possiveis['ZA001']->Elimina_Eletiva($Faltantes, $Possiveis, $lcreditos, $lconjuntos);
+
+		$this->assertSame(8, $ret['creditos']);
+		$this->assertSame(4, $ret['diff_creditos'], 'o bloco so aproveitou os 4 creditos da ZZ001');
+		$this->assertSame(4, $ret['sobraram']);
+		$this->assertCount(1, $Faltantes);
+	}
+
+	public function testEletivaFechadaSemSobraNaoTemDiferenca() {
+		$F128 = $this->disciplina(30, 'F 128', 4);
+		$Faltantes = array($this->eletiva(2, 8, array('F 128' => $F128)));
+		$lcreditos = $lconjuntos = array();
+
+		$ret = $this->eliminada($F128)->Elimina_Eletiva($Faltantes, array(), $lcreditos, $lconjuntos);
+		$this->assertSame(0, $ret['diff_creditos']);
+	}
+
 	public function testEliminaEletivaSemMatchRetornaFalse() {
 		$F128 = $this->disciplina(30, 'F 128', 4);
 		$Faltantes = array($this->eletiva(3, 4, array('F 128' => $F128)));

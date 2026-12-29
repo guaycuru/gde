@@ -4,6 +4,7 @@ namespace GDE;
 
 use Doctrine\Common\Collections\ArrayCollection;
 use Doctrine\Common\Collections\Criteria;
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\ORM\Mapping as ORM;
 use Doctrine\ORM\Query\ResultSetMappingBuilder;
 
@@ -207,6 +208,9 @@ class Planejado extends Base {
 		} else
 			$Removido = false;
 
+		if($this->getOferecimentos()->contains($Oferecimento))
+			return array('ok' => false, 'Removido' => false, 'motivo' => 'ja_esta');
+
 		// Marca o Oferecimento como read only
 		$Oferecimento->markReadOnly();
 		
@@ -215,8 +219,13 @@ class Planejado extends Base {
 		$this->addOferecimentos($Oferecimento);
 		if($salvar === false)
 			$ok = true;
-		else
-			$ok = $this->Save(true) !== false;
+		else {
+			try {
+				$ok = $this->Save(true) !== false;
+			} catch(UniqueConstraintViolationException $e) {
+				return array('ok' => false, 'Removido' => false, 'motivo' => 'ja_esta');
+			}
+		}
 		return array('ok' => $ok, 'Removido' => $Removido);
 	}
 
@@ -466,12 +475,23 @@ class Planejado extends Base {
 		unset($Lista);
 
 		// ToDo: Pra que serve $id_disciplinas se aqui eu reseto!?
-		$id_disciplinas = $nao_pode = array();
-		$total = 0;
+		$id_disciplinas = array();
 
 		if($debug)
 			$tt += $times['disciplina_alfabetica'] = microtime(true) - $times['start'] - $tt;
 
+		// Turmas ja planejadas, por disciplina
+		$planejadas = array();
+		foreach($this->getOferecimentos() as $Planejada)
+			$planejadas[$Planejada->getDisciplina()->getId()][] = $Planejada;
+
+		$Carregar = array();
+		foreach($Disciplinas as $lista)
+			foreach($lista as $Disciplina)
+				$Carregar[] = ($Disciplina instanceof CurriculoEletivaConjunto) ? $Disciplina->getDisciplina() : $Disciplina;
+		Disciplina::Carregar_Pre_Requisitos($Carregar, $Usr->getCatalogo(false));
+
+		$cursaveis = array();
 		foreach($Disciplinas as $sem => $lista) {
 			foreach($lista as $k => $Disciplina) {
 				$sigla = $Disciplina->getSigla();
@@ -485,17 +505,21 @@ class Planejado extends Base {
 				$id_disciplinas[] = $id_disciplina;
 				if(($sigla == Curriculo::ELETIVA) || ($sigla == Curriculo::LINGUAS))
 					unset($Disciplinas[$sem][$k]);
-				$Raw[$sem][$id_disciplina]['Disciplina'] = $Disciplina;
 				$obs = null;
-				$Raw[$sem][$id_disciplina]['pode'] = $this->getSimulado() || $Usr->Pode_Cursar($Disciplina, $obs, $Arvore);
-				$Raw[$sem][$id_disciplina]['obs'] = $obs;
-				if($Raw[$sem][$id_disciplina]['pode'])
-					$Raw[$sem][$id_disciplina]['Oferecimentos'] = Oferecimento::Consultar(array("disciplina" => $id_disciplina, "periodo" => $this->getPeriodo()->getID()), "O.turma ASC", $total);
-				else {
-					$Raw[$sem][$id_disciplina]['Oferecimentos'] = array();
-					$nao_pode[$id_disciplina] = true;
-				}
-				$Raw[$sem][$id_disciplina]['tem'] = (($Raw[$sem][$id_disciplina]['pode']) && ($total > 0));
+				$pode = $this->getSimulado() || $Usr->Pode_Cursar($Disciplina, $obs, $Arvore);
+				$Raw[$sem][$id_disciplina] = array('Disciplina' => $Disciplina, 'pode' => $pode, 'obs' => $obs);
+				if(($pode) && ($id_disciplina != null))
+					$cursaveis[] = $id_disciplina;
+			}
+		}
+
+		$Turmas = Oferecimento::Por_Disciplinas($cursaveis, $this->getPeriodo()->getID());
+		foreach($Raw as $sem => $lista) {
+			foreach($lista as $id_disciplina => $Dados) {
+				// Quem nao pode mais cursar ve so a turma que ja tinha planejado, para poder remove-la
+				$Origem = ($Dados['pode']) ? $Turmas : $planejadas;
+				$Raw[$sem][$id_disciplina]['Oferecimentos'] = (isset($Origem[$id_disciplina])) ? $Origem[$id_disciplina] : array();
+				$Raw[$sem][$id_disciplina]['tem'] = (count($Raw[$sem][$id_disciplina]['Oferecimentos']) > 0);
 			}
 		}
 
@@ -510,13 +534,14 @@ class Planejado extends Base {
 		if($debug)
 			$tt += $times['perguntas'] = microtime(true) - $times['start'] - $tt;
 
-		// Removo os oferecimentos que eu nao posso cursar!
-		foreach($this->getOferecimentos() as $Oferecimento)
-			if(isset($nao_pode[$Oferecimento->getSigla()]))
-				$this->Remover_Oferecimento($Oferecimento, true);
+		$Todas = array();
+		foreach($Raw as $lista)
+			foreach($lista as $Dados)
+				$Todas = array_merge($Todas, $Dados['Oferecimentos']);
+		self::Carregar_Medias($Perguntas, $Todas);
 
 		if($debug)
-			$tt += $times['limpa_nao_pode'] = microtime(true) - $times['start'] - $tt;
+			$tt += $times['medias'] = microtime(true) - $times['start'] - $tt;
 
 		$Ret['Planejado'] = array(
 			'periodo' => $this->getPeriodo()->getID(),
@@ -564,7 +589,7 @@ class Planejado extends Base {
 						'sigla' => $Dados['Disciplina']->getSigla(false),
 						'siglan' => str_replace(' ', '_', $Dados['Disciplina']->getSigla(false)),
 						'nome' => $Dados['Disciplina']->getNome(false, true),
-						'creditos' => $Dados['Disciplina']->getCreditos(false, true),
+						'creditos' => $Dados['Disciplina']->getCreditos(false, true, $Usr->getCatalogo(false)),
 						'semestre' => $semestre,
 						'quinzenal' => $Dados['Disciplina']->getQuinzenal(),
 						'c' => $c,
@@ -634,6 +659,24 @@ class Planejado extends Base {
 	}
 
 	/**
+	 * Carrega de uma vez as avaliacoes que Oferecimento::Dados_Professores vai usar
+	 *
+	 * @param AvaliacaoPergunta[] $Perguntas
+	 * @param Oferecimento[] $Oferecimentos
+	 * @return void
+	 */
+	private static function Carregar_Medias(array $Perguntas, array $Oferecimentos) {
+		$professores = $disciplinas = array();
+		foreach($Oferecimentos as $Oferecimento) {
+			$id_disciplina = $Oferecimento->getDisciplina()->getId();
+			$disciplinas[$id_disciplina] = $id_disciplina;
+			foreach($Oferecimento->getProfessores(false) as $Professor)
+				$professores[$Professor->getID()] = $Professor->getID();
+		}
+		AvaliacaoPergunta::Carregar_Medias($Perguntas, $professores, $disciplinas);
+	}
+
+	/**
 	 * Monta os dados de uma unica disciplina para o planejador
 	 *
 	 * @param Usuario $Usuario
@@ -653,26 +696,27 @@ class Planejado extends Base {
 		if($Arvore->getErro() === true)
 			return null;
 		$pode = $this->getSimulado() || $Arvore->Pode_Cursar($Disciplina, $obs);
-		$total = 0;
-		if($pode)
-			$Oferecimentos = Oferecimento::Consultar(array("disciplina" => $Disciplina->getId(), "periodo" => $this->getPeriodo()->getID()), "O.turma ASC", $total);
-		else
-			$Oferecimentos = array();
-		$tem = ($pode) && ($total > 0);
+		$Oferecimentos = array();
+		if(($pode) && ($Disciplina->getId() != null)) {
+			$Turmas = Oferecimento::Por_Disciplinas(array($Disciplina->getId()), $this->getPeriodo()->getID());
+			if(isset($Turmas[$Disciplina->getId()]))
+				$Oferecimentos = $Turmas[$Disciplina->getId()];
+		}
+		$tem = (count($Oferecimentos) > 0);
 		$adicionado = false;
 
 		$Perguntas = AvaliacaoPergunta::Listar();
+		self::Carregar_Medias($Perguntas, $Oferecimentos);
 
 		$Ret['Oferecimentos'] = $Ofs = $media_prof_disci = $media_professor = array();
 		foreach($Oferecimentos as $Oferecimento) {
 			$professores = $Oferecimento->Dados_Professores($Perguntas, $media_professor, $media_prof_disci);
 			// Diferente do planejador inteiro, aqui as vagas passam por htmlspecialchars
-			// e nao ha checagem de reserva
 			$Ofs[$Oferecimento->getTurma()] = $Oferecimento->Dados_Planejador(
 				$professores,
 				(isset($cores[$c])) ? $cores[$c] : $cores[0],
 				$adicionado,
-				null,
+				$Usr,
 				true
 			);
 		}
@@ -682,8 +726,9 @@ class Planejado extends Base {
 				'sigla' => $Disciplina->getSigla(false),
 				'siglan' => str_replace(' ', '_', $Disciplina->getSigla(false)),
 				'nome' => $Disciplina->getNome(false, true),
-				'creditos' => $Disciplina->getCreditos(false, true),
+				'creditos' => $Disciplina->getCreditos(false, true, $Usr->getCatalogo(false)),
 				'semestre' => 'N',
+				'quinzenal' => $Disciplina->getQuinzenal(),
 				'c' => $c,
 				'cor' => (isset($cores[$c])) ? $cores[$c] : $cores[0],
 				'tem' => $tem,
@@ -746,7 +791,7 @@ class Planejado extends Base {
 		usort($Amigos, "\GDE\UsuarioAmigo::Order_Por_Nome_Sort");
 		$lista = array();
 		foreach($Amigos as $Amigo)
-			$lista[] = "<a href=\"".CONFIG_URL."perfil/?usuario=".$Amigo->getAmigo()->getLogin()."\" target=\"_blank\" style=\"text-decoration: none;\" title=\"".$Amigo->getAmigo()->getNome_Completo()."\">".$Amigo->Apelido_Ou_Nome(true, true)."</a>";
+			$lista[] = "<a href=\"".CONFIG_URL."perfil/?usuario=".rawurlencode((string)$Amigo->getAmigo()->getLogin(false))."\" target=\"_blank\" style=\"text-decoration: none;\" title=\"".$Amigo->getAmigo()->getNome_Completo(true)."\">".$Amigo->Apelido_Ou_Nome(true, true)."</a>";
 		return $lista;
 	}
 

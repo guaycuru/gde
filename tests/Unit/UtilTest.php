@@ -114,4 +114,20 @@ class UtilTest extends TestCase {
 			$resultado
 		);
 	}
+
+	public function testURLDoDominio() {
+		foreach(array('http://www.ic.unicamp.br/~fulano', 'https://unicamp.br/', 'HTTPS://WWW.IC.UNICAMP.BR/') as $url)
+			$this->assertTrue(Util::URL_Do_Dominio($url, 'unicamp.br'), $url);
+		foreach(array(
+			'http://www.unicamp.br.exemplo.com/',
+			'http://falsaunicamp.br/',
+			'http://exemplo.com/?unicamp.br',
+			'http://unicamp.br@exemplo.com/',
+			'javascript://unicamp.br/%0Aalert(1)',
+			'ftp://unicamp.br/',
+			'www.unicamp.br',
+			'',
+		) as $url)
+			$this->assertFalse(Util::URL_Do_Dominio($url, 'unicamp.br'), $url);
+	}
 }

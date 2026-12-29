@@ -53,11 +53,11 @@ if($_POST['tp'] == 'a') { // Adicionar
 	$Evento = Evento::Load($_POST['id_evento']);
 	if($Evento->Pode_Alterar($_Usuario) === false)
 		Base::Error_JSON('Acesso negado!');
-	$Inicio = \DateTime::createFromFormat('Y-m-d H:i', $_POST['data_inicio']);
-	if(!is_object($Inicio))
-		Base::Error_JSON('Data de início inválida!');
-	$Evento->setData_Inicio($Inicio);
-	$Evento->setData_Fim($_POST['data_fim']);
+	$Datas = Evento::Intervalo($_POST['data_inicio'] ?? null, $_POST['data_fim'] ?? null);
+	if($Datas === false)
+		Base::Error_JSON('Data de início ou de fim inválida!');
+	$Evento->setData_Inicio($Datas[0]);
+	$Evento->setData_Fim($Datas[1]);
 	if(isset($_POST['local']))
 		$Evento->setLocal($_POST['local']);
 	if(isset($_POST['ad']))

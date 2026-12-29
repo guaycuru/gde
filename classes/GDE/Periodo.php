@@ -175,6 +175,181 @@ class Periodo extends Base {
 	}
 
 	/**
+	 * Escolher_Atual
+	 *
+	 * O periodo atual e o semestre regular mais recente cujas aulas ja
+	 * comecaram. Ele continua atual nas ferias seguintes, ate o proximo
+	 * comecar. Ferias de verao nunca viram atual: o planejador e a arvore
+	 * partem do periodo atual e esperam um semestre regular.
+	 *
+	 * @param Periodo[] $Periodos
+	 * @param \DateTimeInterface $Hoje
+	 * @return Periodo|null
+	 */
+	public static function Escolher_Atual(array $Periodos, \DateTimeInterface $Hoje) {
+		$hoje = $Hoje->format('Y-m-d');
+		$Escolhido = null;
+		foreach($Periodos as $Periodo) {
+			if($Periodo->getSemestre() == self::PERIODO_FERIAS_VERAO)
+				continue;
+			$inicio = $Periodo->getData_Inicio_Aulas('Y-m-d');
+			if($inicio === null || $inicio > $hoje)
+				continue;
+			if($Escolhido === null || $Periodo->getID(false) > $Escolhido->getID(false))
+				$Escolhido = $Periodo;
+		}
+		return $Escolhido;
+	}
+
+	/**
+	 * Definir_Atual
+	 *
+	 * Marca como atual o periodo de Escolher_Atual e desmarca os demais. Nao
+	 * mexe em nada se nenhum periodo tem data de inicio das aulas.
+	 *
+	 * @param \DateTimeInterface $Hoje
+	 * @return Periodo|null O periodo atual
+	 */
+	public static function Definir_Atual(\DateTimeInterface $Hoje) {
+		$Atual = self::Escolher_Atual(self::Listar(), $Hoje);
+		if($Atual === null)
+			return null;
+		// So atualiza se houver o que desmarcar: o UPDATE trava as linhas ate o commit
+		$param = array(1 => self::TIPO_NORMAL, 2 => $Atual->getID(false));
+		$outros = self::_EM()->createQuery('SELECT COUNT(P.id_periodo) FROM '.static::class.' P WHERE P.id_periodo != ?2 AND P.tipo != ?1')
+			->setParameters($param)
+			->getSingleScalarResult();
+		if($outros > 0)
+			self::_EM()->createQuery('UPDATE '.static::class.' P SET P.tipo = ?1 WHERE P.id_periodo != ?2 AND P.tipo != ?1')
+				->setParameters($param)
+				->execute();
+		if($Atual->getTipo(false) !== self::TIPO_ATUAL) {
+			$Atual->setTipo(self::TIPO_ATUAL);
+			$Atual->Save(true);
+		}
+		return $Atual;
+	}
+
+	/**
+	 * Periodos_Do_Planejador
+	 *
+	 * O planejador abre no semestre regular mais recente que ja tem
+	 * oferecimentos (o caderno de horarios saiu) e conta como "atual" o
+	 * semestre regular anterior a ele. Era isso que se ajustava a mao em
+	 * gde_dados a cada semestre.
+	 *
+	 * @param array $ids_com_oferecimentos id_periodo dos periodos com oferecimentos no GDE
+	 * @return array|null [atual, proximo] como strings, ou null se nao ha semestre regular
+	 */
+	public static function Periodos_Do_Planejador(array $ids_com_oferecimentos) {
+		$proximo = null;
+		foreach($ids_com_oferecimentos as $id) {
+			$id = strval($id);
+			if(substr($id, -1) == self::PERIODO_FERIAS_VERAO)
+				continue;
+			if($proximo === null || intval($id) > intval($proximo))
+				$proximo = $id;
+		}
+		if($proximo === null)
+			return null;
+		return array(self::Novo(substr($proximo, 0, 4), substr($proximo, 4, 1))->Soma_Semestres(-1), $proximo);
+	}
+
+	/**
+	 * Id_De_DAC
+	 *
+	 * Converte ano + periodo da DAC (1, 2, 5 = ferias de verao, 6 = ferias de
+	 * inverno) no id_periodo do GDE.
+	 *
+	 * @param int $ano
+	 * @param int $periodo_dac
+	 * @return string|null null para periodos que o GDE nao importa (inverno)
+	 */
+	public static function Id_De_DAC($ano, $periodo_dac) {
+		$periodo_dac = intval($periodo_dac);
+		if(!in_array($periodo_dac, \DAC\Oferecimento::PERIODOS_SUPORTADOS, true))
+			return null;
+		$semestre = ($periodo_dac === \DAC\Oferecimento::PERIODO_FERIAS_VERAO) ? self::PERIODO_FERIAS_VERAO : $periodo_dac;
+		return intval($ano).$semestre;
+	}
+
+	/**
+	 * Ids_Com_Oferecimentos_DAC
+	 *
+	 * Periodos que ja tem oferecimentos na DAC, ou seja, cujo caderno de
+	 * horarios ja saiu.
+	 *
+	 * @param int $ano_minimo
+	 * @return string[] id_periodo no formato do GDE
+	 */
+	public static function Ids_Com_Oferecimentos_DAC($ano_minimo) {
+		$linhas = \DAC\Base::_EM()->createQuery('SELECT DISTINCT o.ano, o.periodo FROM DAC\Oferecimento o WHERE o.ano >= ?1')
+			->setParameter(1, intval($ano_minimo))
+			->getArrayResult();
+		$ids = array();
+		foreach($linhas as $linha) {
+			$id = self::Id_De_DAC($linha['ano'], $linha['periodo']);
+			if($id !== null)
+				$ids[] = $id;
+		}
+		return $ids;
+	}
+
+	/**
+	 * Sincronizaveis
+	 *
+	 * Quais periodos o cron gde-dac deve sincronizar: os que ja tem
+	 * oferecimentos na DAC (o caderno de horarios saiu) e ainda nao terminaram.
+	 * Um periodo termina no fim das aulas ou dos exames, o que vier depois, mais
+	 * uma margem para pegar notas e matriculas atrasadas. Sem datas no GDE, o
+	 * periodo entra (melhor sincronizar a mais do que deixar de mostrar).
+	 *
+	 * @param string[] $ids_dac Periodos com oferecimentos na DAC (ja convertidos por Id_De_DAC)
+	 * @param Periodo[] $Periodos_GDE Indexados por id_periodo
+	 * @param \DateTimeInterface $Hoje
+	 * @param int $margem_dias
+	 * @return string[] Em ordem crescente
+	 */
+	public static function Sincronizaveis(array $ids_dac, array $Periodos_GDE, \DateTimeInterface $Hoje, $margem_dias = 30) {
+		$limite = \DateTimeImmutable::createFromInterface($Hoje)->sub(new \DateInterval('P'.intval($margem_dias).'D'))->format('Y-m-d');
+		$ids = array();
+		foreach(array_unique($ids_dac) as $id) {
+			$Periodo = $Periodos_GDE[$id] ?? null;
+			if($Periodo !== null) {
+				$fim = max($Periodo->getData_Fim_Aulas('Y-m-d') ?? '', $Periodo->getData_Exames_Fim('Y-m-d') ?? '');
+				if($fim !== '' && $fim < $limite)
+					continue;
+			}
+			$ids[] = strval($id);
+		}
+		sort($ids);
+		return $ids;
+	}
+
+	/**
+	 * Aplicar_Datas
+	 *
+	 * Preenche as datas vindas do calendario da DAC. Datas ausentes no
+	 * calendario nao apagam as do banco.
+	 *
+	 * @param array $datas [campo sem "data_" => 'Y-m-d'], como CalendarioDAC::Datas_Por_Periodo
+	 * @return array [campo => [antes, depois]] so com o que mudou
+	 */
+	public function Aplicar_Datas(array $datas) {
+		$mudancas = array();
+		foreach($datas as $campo => $valor) {
+			$getter = 'getData_'.ucfirst($campo);
+			$setter = 'setData_'.ucfirst($campo);
+			$antes = $this->$getter('Y-m-d');
+			if($antes === $valor)
+				continue;
+			$this->$setter($valor);
+			$mudancas[$campo] = array($antes, $valor);
+		}
+		return $mudancas;
+	}
+
+	/**
 	 * @param $ano
 	 * @param $semestre
 	 * @return Periodo

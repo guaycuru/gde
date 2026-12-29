@@ -50,6 +50,8 @@ class Quote extends Base {
 
 	const CACHE_DIR = '/../../cache/rss';
 	const CACHE_TIME = 900;
+	// Tempo maximo de espera pelo feed, em segundos: a busca e feita no meio da pagina
+	const RSS_TIMEOUT = 2;
 
 	private static $_urls = array(
 		'http://www.brainyquote.com/link/quotefu.rss',
@@ -64,10 +66,6 @@ class Quote extends Base {
 	 * @return string
 	 */
 	public static function Qualquer_Uma($html = true) {
-		require_once(__DIR__."/../../common/lastRSS.php");
-		$rss = new \lastRSS;
-		$rss->cache_dir = __DIR__.self::CACHE_DIR;
-		$rss->cache_time = self::CACHE_TIME;
 		$urls = self::$_urls;
 		$onde = mt_rand(0, 3);
 		$qual = mt_rand(0, count($urls)-1);
@@ -78,11 +76,42 @@ class Quote extends Base {
 				return '';
 			return $Quote->getTexto($html);
 		}
-		if(($rs = $rss->get($urls[$qual])) && ($rs['items_count'] > 0)) {
+		if(($rs = self::Buscar_RSS($urls[$qual])) && ($rs['items_count'] > 0)) {
 			$n = mt_rand(0, $rs['items_count']-1);
-			$quote = str_ireplace("<br>", "<br />", mb_convert_encoding(strip_tags(html_entity_decode($rs['items'][$n]['title'].((isset($rs['items'][$n]['description']))?": ".$rs['items'][$n]['description']:null)), "<br>"), 'UTF-8', 'ISO-8859-1'));
+			// strip_tags mantem os atributos das tags liberadas, entao o <br> e refeito
+			$quote = preg_replace('/<br\b[^>]*>/i', '<br />', mb_convert_encoding(strip_tags(html_entity_decode($rs['items'][$n]['title'].((isset($rs['items'][$n]['description']))?": ".$rs['items'][$n]['description']:null)), "<br>"), 'UTF-8', 'ISO-8859-1'));
 		}
 		return $quote;
+	}
+
+	/**
+	 * Buscar_RSS
+	 *
+	 * Le o feed, com cache em arquivo. A falha tambem fica em cache, para um site
+	 * fora do ar nao atrasar toda pagina. Se nao der para gravar o cache, nem
+	 * tenta: sem ele, cada pagina faria uma requisicao externa.
+	 *
+	 * @param string $url
+	 * @return array|false
+	 */
+	private static function Buscar_RSS($url) {
+		$dir = __DIR__.self::CACHE_DIR;
+		if(!is_dir($dir))
+			@mkdir($dir, 0775, true);
+		if(!is_writable($dir))
+			return false;
+
+		require_once(__DIR__."/../../common/lastRSS.php");
+		$rss = new \lastRSS;
+		$rss->cache_dir = $dir;
+		$rss->cache_time = self::CACHE_TIME;
+		$anterior = ini_set('default_socket_timeout', (string)self::RSS_TIMEOUT);
+		try {
+			return $rss->get($url);
+		} finally {
+			if($anterior !== false)
+				ini_set('default_socket_timeout', $anterior);
+		}
 	}
 
 	/**

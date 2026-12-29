@@ -122,6 +122,25 @@ class Util {
 		return (preg_match('/^[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}$/i', $email) > 0);
 	}
 
+	/**
+	 * URL_Do_Dominio
+	 *
+	 * Determina se $url e um endereco http(s) de $dominio ou de um subdominio dele
+	 *
+	 * @param string $url
+	 * @param string $dominio
+	 * @return bool
+	 */
+	public static function URL_Do_Dominio($url, $dominio) {
+		if(filter_var($url, FILTER_VALIDATE_URL) === false)
+			return false;
+		$partes = parse_url($url);
+		if((empty($partes['host'])) || (!in_array(strtolower($partes['scheme']), array('http', 'https'))))
+			return false;
+		$host = strtolower($partes['host']);
+		return (($host === $dominio) || (str_ends_with($host, '.'.$dominio)));
+	}
+
 	public static function Dia_Da_Semana($d) {
 		if($d < 0 || $d > 6)
 			return '';
@@ -171,7 +190,7 @@ class Util {
 
 	public static function Forbidden($mensagem = null) {
 		http_response_code(403);
-		die($mensagem);
+		die($mensagem ?? '');
 	}
 
 	public static function CSRFP($ajax = false) {
@@ -186,7 +205,7 @@ class Util {
 		// Verifica o token
 		if(strtolower($_SERVER['REQUEST_METHOD']) === 'post') {
 			// Verifica headers necessarios
-			if(empty($_SERVER['HTTP_REFERER']) || stripos($_SERVER['HTTP_REFERER'], CONFIG_URL) === false)
+			if(empty($_SERVER['HTTP_REFERER']) || stripos($_SERVER['HTTP_REFERER'], CONFIG_URL) !== 0)
 				Util::Forbidden();
 
 			// Checa o token
@@ -197,8 +216,9 @@ class Util {
 				$token_recebido = $_POST[self::CSRFP_TOKEN];
 			else
 				Util::Forbidden('no token!');
-			if($token_recebido != $_SESSION[self::CSRFP_TOKEN])
-				Util::Forbidden($token_recebido.' != '.$_SESSION[self::CSRFP_TOKEN]);
+			// Nunca devolver os tokens na resposta: ela sai como HTML
+			if((!is_string($token_recebido)) || (!hash_equals($_SESSION[self::CSRFP_TOKEN], $token_recebido)))
+				Util::Forbidden('invalid token!');
 		}
 	}
 

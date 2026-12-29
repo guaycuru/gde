@@ -48,7 +48,7 @@ jobs:
       TEST_DB_PASS: gde
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # bcmath nao esta no "require" do composer.json mas GDE\DAC_Token::Gerar()
       # usa bcpowmod; na CI do GitLab ela vem de graca na imagem do app.
@@ -71,7 +71,7 @@ jobs:
       # Cacheia os downloads, nao o vendor/: no GitLab arquivar as ~38 mil
       # entradas do vendor derrubava o helper por OOM.
       - name: Cache do composer
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ steps.composer-cache.outputs.dir }}
           key: composer-${{ hashFiles('composer.lock') }}

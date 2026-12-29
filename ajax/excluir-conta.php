@@ -2,17 +2,20 @@
 
 namespace GDE;
 
-define('NO_CACHE', true);
-define('NO_HTML', true);
-define('NO_REDIRECT', true);
+define('JSON', true);
 
 require_once('../common/common.inc.php');
 
 if($_POST['tipo'] == 'excluir') {
-	$_Usuario->Delete(true);
+	if($_Usuario->Delete(true) === false)
+		Base::Error_JSON('Não foi possível excluir a sua conta. Por favor, tente novamente.');
 	Usuario::Logout();
+	Base::OK_JSON();
 } else if($_POST['tipo'] == 'desativar') {
 	$_Usuario->setAtivo(false);
-	$_Usuario->Save(true);
+	if($_Usuario->Save(true) === false)
+		Base::Error_JSON('Não foi possível desativar a sua conta. Por favor, tente novamente.');
 	Usuario::Logout();
+	Base::OK_JSON();
 }
+Base::Error_JSON('Ação inválida.');

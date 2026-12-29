@@ -72,12 +72,11 @@ class CurriculoEletiva extends Base {
 	 * @return CurriculoEletiva[]
 	 */
 	public static function Consultar($param) {
-		$dql = 'SELECT E, C FROM '.static::class.' E LEFT JOIN E.conjuntos C INNER JOIN E.curso U LEFT JOIN E.modalidade M ';
-		if($param['curso'] == 51) {
-			$dql .= 'WHERE U.numero = 28 ';
-			unset($param['curso'], $param['modalidade']);
-		} else
-			$dql .= 'WHERE U.numero = :curso ';
+		// O cursao usa so os 3 primeiros semestres do curso 28 (ver Curriculo::Consultar), que nao
+		// tem creditos de eletivas: os blocos do curso 28 sao dos semestres seguintes
+		if($param['curso'] == 51)
+			return array();
+		$dql = 'SELECT E, C, D FROM '.static::class.' E LEFT JOIN E.conjuntos C LEFT JOIN C.disciplina D INNER JOIN E.curso U LEFT JOIN E.modalidade M WHERE U.numero = :curso ';
 		if(empty($param['modalidade'])) {
 			$dql .= 'AND M.id_modalidade IS NULL ';
 			unset($param['modalidade']);
@@ -135,20 +134,37 @@ class CurriculoEletiva extends Base {
 	/**
 	 * getTipo
 	 *
-	 * Determina se eh uma eletiva fechada, livre ou semi livre
+	 * Determina se eh uma eletiva fechada, livre ou semi livre. A DAC manda os
+	 * blocos livres com um conjunto so de hifens.
 	 *
 	 * @return int
 	 */
 	public function getTipo() {
-		if($this->getConjuntos(false)->isEmpty() === false) {
-			foreach($this->getConjuntos(false) as $Conjunto) {
-				if($Conjunto->Fechada())
-					return self::TIPO_FECHADA;
-			}
-			return self::TIPO_SEMI_LIVRE;
-		} else {
+		if($this->getConjuntos(false)->isEmpty())
 			return self::TIPO_LIVRE;
+		$tipo = self::TIPO_SEMI_LIVRE;
+		foreach($this->getConjuntos(false) as $Conjunto) {
+			if(trim($Conjunto->getSigla(false), '-') === '')
+				return self::TIPO_LIVRE;
+			if($Conjunto->Fechada())
+				$tipo = self::TIPO_FECHADA;
 		}
+		return $tipo;
+	}
+
+	/**
+	 * getCuringas
+	 *
+	 * Quantas posicoes da sigla sao livres no conjunto mais abrangente deste
+	 * bloco: 3 para 'MC---' e 4 para 'M----'
+	 *
+	 * @return int
+	 */
+	public function getCuringas() {
+		$curingas = 0;
+		foreach($this->getConjuntos(false) as $Conjunto)
+			$curingas = max($curingas, substr_count($Conjunto->getSigla(false), '-'));
+		return $curingas;
 	}
 
 	/**

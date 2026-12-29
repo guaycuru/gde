@@ -17,7 +17,7 @@ $Periodo_Selecionado = isset($_POST['periodo']) && ($_POST['periodo'] > 0) ? Per
 if($Periodo_Selecionado->getID() == null)
 	die("Periodo nao cadastrado!\n");
 
-$nivel = (isset($_GET['n'])) ? $_GET['n'][0] : 'G';
+$nivel = Aluno::Nivel_Horario($_GET['n'] ?? null);
 
 $nomeCalendario = $_POST['nomeCalendario'];
 $idCalendario = $_POST['idCalendario'];

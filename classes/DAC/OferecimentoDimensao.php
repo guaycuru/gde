@@ -149,7 +149,7 @@ class OferecimentoDimensao extends Base {
 		return $this->_dado_gde;
 	}
 
-	public static function Novo_Dado_GDE(\GDE\Sala $Sala, $dia, $horario) {
+	public static function Novo_Dado_GDE(?\GDE\Sala $Sala, $dia, $horario) {
 		$chave = (($Sala !== null) ? $Sala->getNome(false) : '') . $dia . $horario;
 		if(!isset(self::$_novos_dados_gde[$chave])) {
 			$Dimensao_GDE = new \GDE\Dimensao();

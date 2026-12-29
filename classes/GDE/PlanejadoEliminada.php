@@ -57,7 +57,7 @@ class PlanejadoEliminada extends Base {
 		$UE->setUsuario($this->getPlanejado()->getUsuario(false), false);
 		$UE->setDisciplina($this->getDisciplina(false), false);
 		$UE->setPeriodo($this->getPlanejado()->getPeriodo_Atual(false), false);
-		$UE->setParcial(false);
+		$UE->setParcial($this->getParcial(false));
 		return $UE;
 	}
 
