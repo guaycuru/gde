@@ -1499,7 +1499,7 @@ div.planejador_semestre_disciplina {
 	margin: 0 5px 10px 0;
 	cursor: pointer;
 }
-li.planejador_oferecimento, #planejador_extra, #buscar_oferecimentos {
+li.planejador_oferecimento, #planejador_extra, #buscar_oferecimentos, #sugerir_eletivas_horario {
 	cursor: pointer;
 }
 div.psd_vazia {
@@ -1532,6 +1532,291 @@ li.planejador_oferecimento a.pso_viola {
 
 #planejador_divtip span.divtip_titulo {
 	font-weight: bold;
+}
+
+/* Sugestor de Eletivas no Planejador */
+.sugestor_botao {
+	background-color: #2E6E9E;
+	color: #FFFFFF;
+	border: 1px solid #1E547A;
+	border-radius: 4px;
+	padding: 3px 9px;
+	font-size: 11px;
+	font-weight: bold;
+	cursor: pointer;
+	vertical-align: middle;
+}
+.sugestor_botao:hover {
+	background-color: #245B84;
+}
+.sugestor_botao:disabled {
+	opacity: 0.6;
+	cursor: default;
+}
+#planejador_sugestor {
+	clear: both;
+	margin-top: 14px;
+	border: 1px solid #C5DBEC;
+	border-radius: 5px;
+	background-color: #F7FBFE;
+	padding: 10px 12px;
+}
+#sugestor_topo {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	border-bottom: 1px solid #C5DBEC;
+	padding-bottom: 6px;
+	margin-bottom: 8px;
+}
+#sugestor_titulo_wrap {
+	font-size: 13px;
+	color: #1D4E73;
+}
+.sugestor_campus_badge {
+	display: inline-block;
+	margin-left: 8px;
+	padding: 2px 8px;
+	border-radius: 10px;
+	background-color: #DFEFFC;
+	border: 1px solid #A6C9E2;
+	color: #1D4E73;
+	font-size: 11px;
+	font-weight: bold;
+}
+#sugestor_resumo_curriculo {
+	font-size: 11px;
+	color: #333333;
+	margin-bottom: 8px;
+}
+#sugestor_filtro_horario {
+	background-color: #FFF8DC;
+	border: 1px solid #E6D28B;
+	border-radius: 4px;
+	padding: 5px 8px;
+	margin-bottom: 8px;
+	font-size: 11px;
+}
+#sugestor_filtro_horario a {
+	margin-left: 8px;
+	font-weight: bold;
+}
+#sugestor_filtros {
+	background-color: #FFFFFF;
+	border: 1px solid #D5E5F2;
+	border-radius: 4px;
+	padding: 8px;
+	margin-bottom: 8px;
+}
+.sugestor_filtros_linha {
+	margin-bottom: 6px;
+	line-height: 24px;
+}
+.sugestor_filtros_linha:last-child {
+	margin-bottom: 0;
+}
+.sugestor_filtros_linha label {
+	font-weight: bold;
+	font-size: 11px;
+	margin-right: 3px;
+}
+.sugestor_filtros_linha select,
+.sugestor_filtros_linha input[type="text"] {
+	margin-right: 10px;
+	font-size: 11px;
+}
+#sugestor_instituto {
+	max-width: 190px;
+}
+#sugestor_busca {
+	width: 150px;
+}
+label.sugestor_check {
+	font-weight: normal;
+	margin-right: 10px;
+	cursor: pointer;
+}
+#sugestor_status {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	font-size: 11px;
+	color: #444444;
+	margin-bottom: 8px;
+}
+#sugestor_dica {
+	font-style: italic;
+	color: #666666;
+}
+#sugestor_resultados {
+	max-height: 440px;
+	overflow-y: auto;
+	padding-right: 2px;
+}
+.sugestor_vazio {
+	padding: 16px;
+	text-align: center;
+	color: #555555;
+	background-color: #FFFFFF;
+	border: 1px dashed #C5DBEC;
+	border-radius: 4px;
+}
+.sugestor_card {
+	background-color: #FFFFFF;
+	border: 1px solid #C5DBEC;
+	border-radius: 4px;
+	padding: 8px 10px;
+	margin-bottom: 8px;
+}
+.sugestor_card_cabecalho {
+	display: flex;
+	justify-content: space-between;
+	align-items: flex-start;
+	margin-bottom: 6px;
+	gap: 8px;
+}
+.sugestor_card_titulo {
+	font-size: 12px;
+}
+.sugestor_sigla {
+	font-weight: bold;
+	color: #1D4E73;
+	text-decoration: none;
+}
+.sugestor_sigla:hover {
+	text-decoration: underline;
+}
+.sugestor_creditos {
+	color: #666666;
+	font-size: 11px;
+}
+.sugestor_badges {
+	white-space: nowrap;
+}
+.sugestor_badge {
+	display: inline-block;
+	padding: 1px 6px;
+	border-radius: 3px;
+	font-size: 10px;
+	font-weight: bold;
+	margin-left: 4px;
+}
+.sugestor_badge_fechada {
+	background-color: #DFF0D8;
+	color: #2B662B;
+	border: 1px solid #B6DBAA;
+}
+.sugestor_badge_semi_livre {
+	background-color: #D9EDF7;
+	color: #215B78;
+	border: 1px solid #A6D2E8;
+}
+.sugestor_badge_livre {
+	background-color: #EDE7F6;
+	color: #4A2E7A;
+	border: 1px solid #CBBCE6;
+}
+.sugestor_badge_extra {
+	background-color: #EEEEEE;
+	color: #555555;
+	border: 1px solid #CCCCCC;
+}
+.sugestor_badge_inst {
+	background-color: #F2F7FB;
+	color: #335C7A;
+	border: 1px solid #C5DBEC;
+}
+.sugestor_badge_info {
+	background-color: #E8F4FA;
+	color: #245B84;
+	border: 1px solid #B5D5E8;
+}
+.sugestor_badge_aviso {
+	background-color: #FCF8E3;
+	color: #8A6D3B;
+	border: 1px solid #EBD7A0;
+}
+.sugestor_badge_erro {
+	background-color: #F2DEDE;
+	color: #A94442;
+	border: 1px solid #E0B4B4;
+}
+.sugestor_turmas {
+	border-top: 1px solid #E8F1F8;
+	padding-top: 5px;
+}
+.sugestor_turma {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	padding: 4px 6px;
+	border-radius: 3px;
+	margin-bottom: 3px;
+	background-color: #FAFDFE;
+	border: 1px solid #E3EEF7;
+}
+.sugestor_turma:hover {
+	background-color: #EBF5FC;
+	border-color: #80BDC8;
+}
+.sugestor_turma_viola {
+	background-color: #FFF9F9;
+}
+.sugestor_turma_info {
+	font-size: 11px;
+	line-height: 1.4;
+}
+.sugestor_turma_cod {
+	font-weight: bold;
+	color: #1D4E73;
+	margin-right: 8px;
+}
+.sugestor_turma_hor {
+	color: #222222;
+	margin-right: 8px;
+}
+.sugestor_turma_vagas {
+	color: #666666;
+	margin-right: 6px;
+}
+.sugestor_turma_prof {
+	color: #555555;
+	font-size: 10px;
+	margin-top: 1px;
+}
+.sugestor_estrelas_inline {
+	display: inline-block;
+	vertical-align: middle;
+	margin-left: 4px;
+}
+.sugestor_estrelas_inline .estrelas {
+	display: inline-block;
+	overflow: hidden;
+	height: 11px;
+	background-image: url(../images/estrelas.gif);
+}
+.sugestor_btn_add {
+	background-color: #4A934A;
+	color: #FFFFFF;
+	border: 1px solid #397539;
+	border-radius: 3px;
+	padding: 3px 8px;
+	font-size: 11px;
+	font-weight: bold;
+	cursor: pointer;
+	white-space: nowrap;
+	margin-left: 8px;
+}
+.sugestor_btn_add:hover {
+	background-color: #3D7D3D;
+}
+.sugestor_btn_add:disabled {
+	opacity: 0.6;
+	cursor: default;
+}
+#sugestor_rodape {
+	text-align: center;
+	margin-top: 8px;
 }
 
 /* Mural de Oportunidades e Cadastro de Oportunidades */
